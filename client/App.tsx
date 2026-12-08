@@ -5,7 +5,9 @@ import { EmptyState, LoadingState } from './components/ui';
 import { AuthProvider, useAuth } from './lib/useAuth';
 import { navigateTo, useHashRoute } from './lib/useHashRoute';
 import { pageTitle } from './lib/format';
+import { AccountPage } from './pages/AccountPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { DirectoryPage } from './pages/DirectoryPage';
 import { IncidentPage } from './pages/IncidentPage';
 import { IntakePage } from './pages/IntakePage';
 import { LoginPage } from './pages/LoginPage';
@@ -57,6 +59,10 @@ function Routes() {
     content = id ? <IncidentPage id={id} /> : <NotFound />;
   } else if (path === '/signals') {
     content = <SignalsPage />;
+  } else if (path === '/directory') {
+    content = <DirectoryPage />;
+  } else if (path === '/account') {
+    content = <AccountPage />;
   } else {
     content = <NotFound />;
   }

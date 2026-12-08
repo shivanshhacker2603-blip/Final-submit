@@ -11,13 +11,15 @@ import {
   statusUpdateSchema,
   verifySchema,
 } from '../../shared/schemas';
-import { operatorMutation, rateLimit, requireAuth, type AppEnv } from '../http/security';
+import { operatorMutation, rateLimitWith, requireAuth, type AppEnv } from '../http/security';
+import type { SharedRateLimiter } from '../http/rate-limiter';
 import { parseWith, queryObject, readJson } from '../http/validate';
 
 export interface IncidentRouteDeps {
   incidents: IncidentService;
   intake: IntakeDeps;
   config: AppConfig;
+  limiter: SharedRateLimiter;
 }
 
 function buildReceipt(incident: Awaited<ReturnType<typeof intakeReport>>): IntakeReceipt {
@@ -62,7 +64,7 @@ export function createIncidentRoutes(deps: IncidentRouteDeps): Hono<AppEnv> {
   // have an account).
   router.post(
     '/',
-    rateLimit(deps.config.rateLimits.ingest, (c) => `ingest:${c.get('clientIp')}`),
+    rateLimitWith(deps.limiter, deps.config.rateLimits.ingest, (c) => `ingest:${c.get('clientIp')}`),
     async (c) => {
       const input = parseWith(intakeSchema, await readJson(c));
       const incident = await intakeReport(input, deps.intake);
@@ -80,21 +82,21 @@ export function createIncidentRoutes(deps: IncidentRouteDeps): Hono<AppEnv> {
     return c.json({ incident: await deps.incidents.getIncident(id) });
   });
 
-  router.patch('/:id', ...operatorMutation(deps.config.rateLimits.mutation), async (c) => {
+  router.patch('/:id', ...operatorMutation(deps.config.rateLimits.mutation, deps.limiter), async (c) => {
     const { id } = c.req.param();
     const body = parseWith(statusUpdateSchema, await readJson(c));
     await deps.incidents.updateStatus(id, body.status, c.get('user').email);
     return c.json(await bundleFor(id));
   });
 
-  router.post('/:id/verify', ...operatorMutation(deps.config.rateLimits.mutation), async (c) => {
+  router.post('/:id/verify', ...operatorMutation(deps.config.rateLimits.mutation, deps.limiter), async (c) => {
     const { id } = c.req.param();
     const body = parseWith(verifySchema, await readJson(c));
     await deps.incidents.markVerified(id, body.verified, body.note, c.get('user').email);
     return c.json(await bundleFor(id));
   });
 
-  router.post('/:id/reanalyse', ...operatorMutation(deps.config.rateLimits.mutation), async (c) => {
+  router.post('/:id/reanalyse', ...operatorMutation(deps.config.rateLimits.mutation, deps.limiter), async (c) => {
     const { id } = c.req.param();
     await deps.incidents.reanalyse(id, c.get('user').email);
     return c.json(await bundleFor(id));
@@ -125,18 +127,26 @@ export function createIncidentRoutes(deps: IncidentRouteDeps): Hono<AppEnv> {
     return c.json({ items: await deps.incidents.auditTrail(id, limit) });
   });
 
-  router.post('/:id/actions/:actionId/decision', ...operatorMutation(deps.config.rateLimits.mutation), async (c) => {
-    const { id, actionId } = c.req.param();
-    const body = parseWith(actionDecisionSchema, await readJson(c));
-    const action = await deps.incidents.decideAction(id, actionId, body.decision, body.note, c.get('user').email);
-    return c.json({ action, ...(await bundleFor(id)) });
-  });
+  router.post(
+    '/:id/actions/:actionId/decision',
+    ...operatorMutation(deps.config.rateLimits.mutation, deps.limiter),
+    async (c) => {
+      const { id, actionId } = c.req.param();
+      const body = parseWith(actionDecisionSchema, await readJson(c));
+      const action = await deps.incidents.decideAction(id, actionId, body.decision, body.note, c.get('user').email);
+      return c.json({ action, ...(await bundleFor(id)) });
+    },
+  );
 
-  router.post('/:id/actions/:actionId/complete', ...operatorMutation(deps.config.rateLimits.mutation), async (c) => {
-    const { id, actionId } = c.req.param();
-    const action = await deps.incidents.completeAction(id, actionId, c.get('user').email);
-    return c.json({ action, ...(await bundleFor(id)) });
-  });
+  router.post(
+    '/:id/actions/:actionId/complete',
+    ...operatorMutation(deps.config.rateLimits.mutation, deps.limiter),
+    async (c) => {
+      const { id, actionId } = c.req.param();
+      const action = await deps.incidents.completeAction(id, actionId, c.get('user').email);
+      return c.json({ action, ...(await bundleFor(id)) });
+    },
+  );
 
   return router;
 }

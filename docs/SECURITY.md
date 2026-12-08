@@ -43,6 +43,41 @@ output → domain** (sanitised, schema-validated where structured, never execute
   check: same-origin, or a configured allow-list. Requests without an Origin header (CLI clients) still need the token.
 - Cookies are never readable by JavaScript, and no token is stored in `localStorage`.
 
+### Two-factor authentication
+
+Operator accounts can enrol TOTP (RFC 6238, SHA-1, 6 digits, 30 s). The password step returns a single-use challenge
+instead of a session, so a stolen password alone is not a login. Controls:
+
+- the shared secret is AES-256-GCM encrypted with `DATA_ENCRYPTION_KEY`; without a key, enrolment returns `503` rather
+  than storing a plaintext secret, and existing MFA accounts cannot verify (fail closed);
+- the secret and recovery codes are returned exactly once, and recovery codes are stored as SHA-256 hashes;
+- challenges are stored hashed, expire after `MFA_CHALLENGE_TTL_SECONDS`, lock after five failed attempts, and are
+  consumed with a conditional UPDATE — concurrent verifications cannot both win;
+- TOTP replay is blocked by a compare-and-swap on the highest accepted time step, so the same code cannot open two
+  sessions even through two simultaneous challenges;
+- enrolment requires the current password and a confirmed code; removal requires the password **and** a current code; a
+  stolen session cannot add or drop a second factor;
+- both verification steps are rate limited on the shared backend (20/IP/5 min for verification, the account budget for
+  login).
+
+### Shared rate limiting
+
+Every address, account, endpoint and per-operator budget is a row in `rate_limits`, updated with one atomic UPSERT, so
+multiple application instances against the same database enforce one budget. Keys are SHA-256 hashed before storage, so
+an email never sits in the counters table, and keys are never logged. If the store is unavailable the limiter falls back
+to the previous bounded in-process limiter — protection continues (degraded), it is never disabled — and `/api/health`
+reports `security.rateLimits: degraded-local` so operations can alert.
+
+### Sensitive data at rest
+
+Report raw text (the field that can contain unredacted PII) is encrypted with AES-256-GCM before insert when
+`DATA_ENCRYPTION_KEY` is set. Ciphertext is versioned (`v1.<iv>.<ciphertext>`), authenticated with associated data, and
+decrypted on the repository read path; only the detail/re-analysis/dedupe reads need it, so filtering and ordering still
+use plaintext columns. Keys live in the environment, never in the database or source. `DATA_ENCRYPTION_KEY_PREVIOUS`
+allows a rotation window. Existing plaintext rows are encrypted in place during startup migration (idempotent), and
+plaintext passthrough keeps a rollback to an older build readable. Passwords remain PBKDF2 hashes, never reversible
+ciphertext.
+
 ### Authorization
 
 - Public: `POST /api/incidents`, `GET /api/health`, `POST /api/auth/login`.

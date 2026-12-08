@@ -8,7 +8,10 @@ import type {
   IncidentPage,
   IntakeReceipt,
   LiveSyncReport,
+  LoginResponse,
+  MfaStatus,
   MetricsResponse,
+  ResponderRecord,
   SignalInput,
   SignalRecord,
 } from '../../src/shared/schemas';
@@ -111,7 +114,20 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
 export const api = {
   login: (email: string, password: string) =>
-    apiRequest<AuthSessionResponse>('/auth/login', { method: 'POST', body: { email, password } }),
+    apiRequest<LoginResponse>('/auth/login', { method: 'POST', body: { email, password } }),
+  mfaVerify: (challengeToken: string, code: string) =>
+    apiRequest<AuthSessionResponse>('/auth/mfa/verify', { method: 'POST', body: { challengeToken, code } }),
+  mfaStatus: (signal?: AbortSignal) => apiRequest<MfaStatus>('/auth/mfa', signal ? { signal } : {}),
+  mfaEnroll: (password: string) =>
+    apiRequest<{ secret: string; otpauthUri: string }>('/auth/mfa/enroll', { method: 'POST', body: { password } }),
+  mfaConfirm: (code: string) =>
+    apiRequest<{ enabled: true; recoveryCodes: string[] }>('/auth/mfa/confirm', { method: 'POST', body: { code } }),
+  mfaDisable: (password: string, code: string) =>
+    apiRequest<{ enabled: false }>('/auth/mfa/disable', { method: 'POST', body: { password, code } }),
+  listResponders: (params: URLSearchParams, signal?: AbortSignal) =>
+    apiRequest<{ items: ResponderRecord[] }>(`/responders?${params.toString()}`, signal ? { signal } : {}),
+  createResponder: (body: unknown) =>
+    apiRequest<{ responder: ResponderRecord }>('/responders', { method: 'POST', body }),
   logout: () => apiRequest<{ ok: true }>('/auth/logout', { method: 'POST' }),
   me: () => apiRequest<AuthSessionResponse>('/auth/me'),
   metrics: (signal?: AbortSignal) => apiRequest<MetricsResponse>('/metrics', signal ? { signal } : {}),

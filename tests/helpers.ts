@@ -29,6 +29,11 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     liveSignalsEnabled: true,
     liveFeedTimeoutMs: 500,
     evidenceRetentionDays: 30,
+    // Fixed test key: 32 bytes, base64url. Never used outside tests.
+    dataEncryptionKey: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY',
+    previousEncryptionKeys: [],
+    mfaIssuer: 'Lifeline Bridge Test',
+    mfaChallengeTtlSeconds: 300,
     seedOperator: null,
     rateLimits: {
       ingest: { windowMs: 60_000, max: 1_000 },

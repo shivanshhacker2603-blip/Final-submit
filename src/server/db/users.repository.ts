@@ -8,6 +8,11 @@ export interface UserRow {
   password_hash: string;
   role: 'operator' | 'coordinator';
   created_at: string;
+  /** AES-GCM envelope; null when two-factor authentication is not enrolled. */
+  mfa_secret_enc: string | null;
+  mfa_enabled_at: string | null;
+  /** Highest accepted TOTP step, the replay guard for a valid code. */
+  mfa_last_step: number | null;
 }
 
 export interface SessionRow {
@@ -63,6 +68,37 @@ export class UserRepository {
 
   async count(): Promise<number> {
     return (await this.db.query<{ count: number }>('SELECT COUNT(*) AS count FROM users').get())?.count ?? 0;
+  }
+
+  /** Stores an unconfirmed secret and clears any previous enrolment state. */
+  async setMfaPending(userId: string, secretEnc: string): Promise<void> {
+    await this.db
+      .query('UPDATE users SET mfa_secret_enc = ?, mfa_enabled_at = NULL, mfa_last_step = NULL WHERE id = ?')
+      .run(secretEnc, userId);
+  }
+
+  async enableMfa(userId: string, at: string): Promise<void> {
+    await this.db
+      .query('UPDATE users SET mfa_enabled_at = ? WHERE id = ? AND mfa_secret_enc IS NOT NULL')
+      .run(at, userId);
+  }
+
+  async disableMfa(userId: string): Promise<void> {
+    await this.db
+      .query('UPDATE users SET mfa_secret_enc = NULL, mfa_enabled_at = NULL, mfa_last_step = NULL WHERE id = ?')
+      .run(userId);
+  }
+
+  /**
+   * Compare-and-swap the accepted step. Returns false when the step was already
+   * accepted, which is what stops the same TOTP code being replayed through two
+   * concurrent login challenges.
+   */
+  async advanceMfaStep(userId: string, step: number): Promise<boolean> {
+    const result = await this.db
+      .query('UPDATE users SET mfa_last_step = ? WHERE id = ? AND (mfa_last_step IS NULL OR mfa_last_step < ?)')
+      .run(step, userId, step);
+    return result.changes > 0;
   }
 }
 

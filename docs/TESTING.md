@@ -21,7 +21,7 @@ Client and provider suites share one harness (`tests/support.ts`): a single happ
 There is no mocking of the database or of HTTP: API tests exercise the same `createServerContext` graph as production,
 with an injected clock and a fetch stub so results are deterministic and offline.
 
-## 2. Inventory (328 tests, 1,127 assertions)
+## 2. Inventory (348 tests, 1,214 assertions)
 
 | Suite | Tests | Representative cases |
 |---|---:|---|
@@ -42,6 +42,10 @@ with an injected clock and a fetch stub so results are deterministic and offline
 | `tests/live-signals.test.ts` | 8 | XML entity/item parsing and limits, GDACS + TfL mapping, provider errors, cross-feed dedupe, failing-feed isolation, disabled no-op, sync route auth/CSRF |
 | `tests/hardening.test.ts` | 4 | per-account login throttle across changing IPs, email-case variants sharing one budget, independent account budgets, per-operator mutation budget |
 | `tests/integrity.test.ts` | 4 | real-database concurrency: 12 simultaneous intakes end with `verifyChain().ok === true`; 16 simultaneous appends neither fork nor drop entries; a simulated audit failure rolls the report back; a successful report commits with exactly four audit rows |
+| `tests/mfa.test.ts` | 7 | RFC 6238 vector, encrypted secret at rest, enrolment re-auth, single-use challenge, wrong/expired/locked codes, concurrent replay of one code (exactly one session), recovery-code one-time use, password+code removal, 401/403/503 boundaries |
+| `tests/rate-limit-shared.test.ts` | 4 | two instances share one budget, window reset, hashed keys (no email at rest), 20 concurrent increments admit exactly 5, backend failure falls back locally instead of disabling |
+| `tests/responders.test.ts` | 3 | anonymous denial, coordinator-only writes, validation (verified needs a source, invalid category), case-insensitive duplicate 409, search/filter, audit entry, sample rows cannot be promoted |
+| `tests/encryption.test.ts` | 6 | AES-GCM round trip, tamper and wrong-key rejection, rotation with a previous key, missing key disables safely, report text stored as ciphertext, plaintext legacy rows migrated in place |
 | `tests/static-assets.test.ts` | 6 | SPA shell, immutable hashed assets, missing-asset 404, navigation fallback, encoded traversal refusal, missing build directory |
 | `tests/extractor.test.ts` | 13 | Gemini disabled without key, key in header not URL, structured-output request, retry once on 500, no retry on 400, safety block/non-JSON handling, photo inline data, engine selection, schema-invalid fallback, provider-error fallback, prompt sanitisation, prompt-injection instruction, unknown headcount nullable in the response schema |
 | `tests/heuristic.test.ts` | 10 | messy flood report, medical emergency, unknown facts stay unknown, traffic/fire/utility classification, count parsing (numeric/word/"family of"), markup stripping, photo-only placeholder, normalisation |
@@ -60,12 +64,12 @@ with an injected clock and a fetch stub so results are deterministic and offline
 bun run format:check → All matched files use Prettier code style
 bun run lint         → 0 errors, 0 warnings (--max-warnings=0)
 bun run typecheck    → 0 errors
-bun test             → 328 pass, 0 fail (28 files, 1,127 assertions, ~20 s)
-bun run test:coverage→ coverage gate passes (server 98.88%, client 94.86%, overall 97.54% / 94.99%)
+bun test             → 348 pass, 0 fail (32 files, 1,214 assertions, ~24 s)
+bun run test:coverage→ coverage gate passes (server 97.74%, client 92.66%, overall 96.31% / 94.01%)
 bun run test:e2e     → 3 passed (Chromium: journey + full-page axe at 3 viewports)
-bun run test:load    → 200 reports @ 20 concurrent: 85.5 req/s, p95 293 ms, 0 failures
+bun run test:load    → 200 reports @ 20 concurrent: 56.3 req/s, p95 442 ms, 0 failures
 bun run test:worker  → WORKER RUNTIME CHECK PASSED (workerd, D1 batch, env.ASSETS)
-bun run build        → success (client 197.47 kB JS / 17.80 kB CSS, gzip 62.53 kB / 4.24 kB)
+bun run build        → success (client 211.28 kB JS / 18.92 kB CSS, gzip 65.99 kB / 4.40 kB)
 bun run test:smoke   → SMOKE PASSED (single-origin API + built SPA, cookies, CSRF, audit, cleanup)
 live Gemini call     → engine: gemini, category: flood, 2 people, no fallback note (manual, with a real key)
 live connector sync  → 30 signals inserted (15 GDACS, 15 TfL); a Jakarta flood report then corroborated by GDACS

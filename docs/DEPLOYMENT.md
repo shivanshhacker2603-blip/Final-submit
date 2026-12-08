@@ -116,13 +116,47 @@ WantedBy=multi-user.target
 - The file contains sensitive report text. Use disk encryption and restrict file permissions (the service user only).
 - Retention: reports contain PII. Define a retention window and delete/anonymise resolved incidents accordingly; there
   is no automatic purge in this prototype.
-- `raw_text` is never shown outside an authenticated session, but it is stored in clear text.
+- `raw_text` is never shown outside an authenticated session, and is AES-256-GCM encrypted at rest when
+  `DATA_ENCRYPTION_KEY` is set (recommended for every deployment). Without the key the column stays plaintext and MFA
+  enrolment is unavailable, and `/api/health` reports `security.encryptionAtRest: false`.
+
+### Encryption key management
+
+```bash
+# 32 bytes, base64url; generate once per environment and store in the secret manager
+bun -e "console.log(crypto.getRandomValues(new Uint8Array(32)).toBase64())"
+```
+
+- The key is read only from the environment; it is never written to the database, logs or source.
+- Startup encrypts any plaintext `raw_text` rows in place, idempotently. Keep a database backup before the first boot
+  with a new key.
+- **Rotation:** move the old key to `DATA_ENCRYPTION_KEY_PREVIOUS`, set the new key, restart. New writes use the new key
+  and old rows decrypt through the previous-key list. Once all rows have been read/rewritten (or on a maintenance
+  window with the migration script), remove the previous key. Removing it while ciphertext still uses it makes those
+  rows unreadable; that is irreversible without the key, so keep a backup.
+- **Rollback:** an older build ignores the key and reads ciphertext as plaintext (`v1.…`), so rolling back the *code* is
+  safe only if the previous build already had decryption. Take a backup before rotating.
+
+### Two-factor authentication
+
+MFA is enabled per account from `#/account` after `DATA_ENCRYPTION_KEY` is configured. The server stores only an
+encrypted TOTP secret and hashed, one-time recovery codes. `MFA_ISSUER` labels the authenticator entry. A lost device
+is recovered with a stored recovery code; there is no administrator reset endpoint, so keep recovery codes offline. If
+all factors are lost, an operator with database access must clear `mfa_secret_enc`/`mfa_enabled_at` for that account and
+that action should be audited operationally.
+
+### Shared rate limiting
+
+Budgets live in the `rate_limits` table so every instance using the same database shares them. On Cloudflare, D1 is the
+shared store; on SQLite, the file is the single shared store for that host. If the database is unavailable the limiter
+falls back to a bounded in-process limiter (protection continues, distributed counting does not) and `/api/health`
+reports `security.rateLimits: degraded-local`; alert on that value.
 
 ## 6. Scaling path
 
 | Need | Change |
 |---|---|
-| Multiple app instances | Move sessions, rate limiting to Redis; move SQLite to PostgreSQL (repository interfaces are the seam) |
+| Multiple app instances | Limits already share the database; move sessions to the same shared store (Redis/Postgres) and SQLite to PostgreSQL (repository interfaces are the seam) |
 | More intake volume | Enqueue extraction (background worker) instead of doing it inside the request; return a receipt to poll |
 | Faster weather | Fetch conditions asynchronously and attach when available; keep the timeout-bounded synchronous call as fallback |
 | Multi-organisation | Add `org_id` to users/incidents/actions and scope every query by it |
@@ -134,6 +168,9 @@ WantedBy=multi-user.target
 3. `APP_ENV=production` → no `'unsafe-inline'` in `script-src`.
 4. Sign in, submit a report, approve an action, confirm the entry appears in the audit trail.
 5. `POST /api/incidents` without a cookie works; `GET /api/incidents` without a cookie returns `401`.
-6. Submit from a foreign `Origin` and confirm `403 origin_not_allowed`.
-7. Restart the process and confirm the incident and session behaviour you expect (sessions survive restart; expired
-   sessions are swept).
+6. `GET /api/health` reports `security.encryptionAtRest`, `security.mfaAvailable` and `security.rateLimits` as expected.
+7. `GET /api/responders` requires a session; sample rows are labelled and no availability is claimed without a source.
+8. Enrol MFA, sign out, sign in with a code, then use one recovery code and confirm it cannot be reused.
+9. Submit from a foreign `Origin` and confirm `403 origin_not_allowed`.
+10. Restart the process and confirm the incident and session behaviour you expect (sessions survive restart; expired
+    sessions are swept).

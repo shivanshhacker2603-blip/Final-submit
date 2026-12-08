@@ -19,6 +19,13 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { href: '#/incidents', label: 'Response queue', match: (path) => path.startsWith('/incidents'), authOnly: true },
   { href: '#/signals', label: 'Signals', match: (path) => path.startsWith('/signals'), authOnly: true },
+  {
+    href: '#/directory',
+    label: 'Responders',
+    match: (path) => path.startsWith('/directory'),
+    authOnly: true,
+  },
+  { href: '#/account', label: 'Account', match: (path) => path.startsWith('/account'), authOnly: true },
   { href: '#/report', label: 'Report intake', match: (path) => path.startsWith('/report'), authOnly: false },
 ];
 

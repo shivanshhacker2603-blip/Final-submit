@@ -14,7 +14,10 @@ CREATE TABLE IF NOT EXISTS users (
   display_name TEXT NOT NULL,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('operator', 'coordinator')),
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  mfa_secret_enc TEXT,
+  mfa_enabled_at TEXT,
+  mfa_last_step INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -138,3 +141,65 @@ CREATE TABLE IF NOT EXISTS dispatch_receipts (
   received_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_dispatch_receipts_action ON dispatch_receipts (action_id);
+
+-- Shared fixed-window counters. One row per limiter key, updated with a single
+-- atomic UPSERT, so every application instance against the same database sees
+-- the same budget. Expired rows are pruned opportunistically.
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL CHECK (count >= 0),
+  reset_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits (reset_at);
+
+-- Responder directory. `name_key`/`region_key` make duplicate prevention an
+-- index guarantee rather than an application convention.
+CREATE TABLE IF NOT EXISTS responders (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  organization TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('fire', 'medical', 'police', 'water_rescue', 'shelter', 'logistics', 'utilities', 'other')),
+  region TEXT NOT NULL,
+  region_key TEXT NOT NULL,
+  locality TEXT,
+  contact_phone TEXT,
+  contact_email TEXT,
+  capabilities TEXT NOT NULL DEFAULT '[]',
+  verification_status TEXT NOT NULL CHECK (verification_status IN ('verified', 'unverified', 'sample')),
+  verification_source_url TEXT,
+  verified_at TEXT,
+  verified_by TEXT,
+  availability TEXT NOT NULL DEFAULT 'unknown' CHECK (availability IN ('unknown', 'available', 'limited', 'unavailable')),
+  availability_source TEXT,
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  created_by TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_responders_identity ON responders (name_key, region_key);
+CREATE INDEX IF NOT EXISTS idx_responders_category ON responders (category, region_key);
+CREATE INDEX IF NOT EXISTS idx_responders_verification ON responders (verification_status);
+
+-- MFA challenges are stored hashed and single-use; attempts are counted so one
+-- password-valid login cannot be brute-forced into a TOTP code.
+CREATE TABLE IF NOT EXISTS mfa_challenges (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_mfa_challenges_user ON mfa_challenges (user_id);
+CREATE INDEX IF NOT EXISTS idx_mfa_challenges_expiry ON mfa_challenges (expires_at);
+
+-- Recovery codes are one-time and hashed; the plaintext is shown only once.
+CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_mfa_recovery_user ON mfa_recovery_codes (user_id, used_at);

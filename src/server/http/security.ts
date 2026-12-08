@@ -120,74 +120,19 @@ export function originGuard(config: AppConfig) {
   });
 }
 
-const MAX_TRACKED_KEYS = 5000;
-
-/**
- * In-process fixed-window limiter.
- *
- * The bucket map is capped: a flood of unique client addresses cannot exhaust
- * memory. When every bucket is still live the oldest is evicted, which trades a
- * narrow bypass risk under a distributed attack for a hard memory bound. A
- * shared limiter (Redis) is the production answer; `check` is the seam.
- */
-export class RateLimiter {
-  private readonly buckets = new Map<string, { count: number; resetAt: number }>();
-
-  constructor(
-    private readonly rule: RateLimitRule,
-    private readonly now: () => Date = () => new Date(),
-    private readonly maxKeys: number = MAX_TRACKED_KEYS,
-  ) {}
-
-  check(key: string): { allowed: boolean; retryAfterSeconds: number } {
-    const current = this.now().getTime();
-    const bucket = this.buckets.get(key);
-
-    if (!bucket || bucket.resetAt <= current) {
-      // Re-inserting keeps Map order aligned with freshness, so eviction below
-      // removes the least recently created bucket.
-      this.buckets.delete(key);
-      this.makeRoom(current);
-      this.buckets.set(key, { count: 1, resetAt: current + this.rule.windowMs });
-      return { allowed: true, retryAfterSeconds: 0 };
-    }
-
-    if (bucket.count >= this.rule.max) {
-      return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((bucket.resetAt - current) / 1000)) };
-    }
-
-    bucket.count += 1;
-    return { allowed: true, retryAfterSeconds: 0 };
-  }
-
-  /** Number of tracked keys; exposed for tests and operational metrics. */
-  size(): number {
-    return this.buckets.size;
-  }
-
-  private makeRoom(current: number): void {
-    if (this.buckets.size < this.maxKeys) return;
-    for (const [key, value] of this.buckets) {
-      if (value.resetAt <= current) this.buckets.delete(key);
-    }
-    while (this.buckets.size >= this.maxKeys) {
-      const oldest = this.buckets.keys().next();
-      if (oldest.done) break;
-      this.buckets.delete(oldest.value);
-    }
-  }
-}
+import { RateLimiter as LocalRateLimiter } from './rate-limiter';
+import type { SharedRateLimiter } from './rate-limiter';
+export { RateLimiter, SharedRateLimiter } from './rate-limiter';
 
 /**
  * One fixed-window guard shared by the address-keyed and account-keyed budgets,
  * so the 429 contract (code, retry-after header, message) is defined once.
  */
 function limited(
-  rule: RateLimitRule,
+  limiter: { check: (key: string) => { allowed: boolean; retryAfterSeconds: number } },
   keyFor: (c: Context<AppEnv>) => string,
   messageFor: (retryAfterSeconds: number) => string,
 ) {
-  const limiter = new RateLimiter(rule);
   return createMiddleware<AppEnv>(async (c, next) => {
     const result = limiter.check(keyFor(c));
     if (!result.allowed) {
@@ -199,8 +144,31 @@ function limited(
   });
 }
 
+/** In-process variant, kept for isolated unit contexts; app routes use the shared limiter. */
 export function rateLimit(rule: RateLimitRule, keyFor: (c: Context<AppEnv>) => string) {
-  return limited(rule, keyFor, (seconds) => `Too many requests. Try again in ${seconds} seconds.`);
+  return limited(
+    new LocalRateLimiter(rule),
+    keyFor,
+    (seconds) => `Too many requests. Try again in ${seconds} seconds.`,
+  );
+}
+
+/** Shared (database-backed) fixed-window guard used by every app route. */
+export function rateLimitWith(
+  limiter: SharedRateLimiter,
+  rule: RateLimitRule,
+  keyFor: (c: Context<AppEnv>) => string,
+  messageFor: (seconds: number) => string = (seconds) => `Too many requests. Try again in ${seconds} seconds.`,
+) {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    const result = await limiter.check(rule, keyFor(c));
+    if (!result.allowed) {
+      return c.json({ error: { code: 'rate_limited', message: messageFor(result.retryAfterSeconds) } }, 429, {
+        'retry-after': String(result.retryAfterSeconds),
+      });
+    }
+    await next();
+  });
 }
 
 /**
@@ -256,10 +224,33 @@ export function requireCsrf() {
  */
 export function mutationRateLimit(rule: RateLimitRule) {
   return limited(
+    new LocalRateLimiter(rule),
+    (c) => `user:${c.get('user')?.id ?? 'anonymous'}`,
+    (seconds) => `Too many changes. Try again in ${seconds} seconds.`,
+  );
+}
+
+/** Per-operator mutation budget on the shared limiter. */
+export function mutationRateLimitWith(limiter: SharedRateLimiter, rule: RateLimitRule) {
+  return rateLimitWith(
+    limiter,
     rule,
     (c) => `user:${c.get('user')?.id ?? 'anonymous'}`,
     (seconds) => `Too many changes. Try again in ${seconds} seconds.`,
   );
+}
+
+/** Coordinator-only administration (directory management). */
+export function requireRole(role: SessionUser['role']) {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    if (!c.get('user')) {
+      return c.json({ error: { code: 'unauthorized', message: 'Sign in to continue' } }, 401);
+    }
+    if (c.get('user').role !== role) {
+      return c.json({ error: { code: 'forbidden', message: 'This action needs a coordinator' } }, 403);
+    }
+    return next();
+  });
 }
 
 /**
@@ -267,6 +258,10 @@ export function mutationRateLimit(rule: RateLimitRule) {
  * new write route from forgetting CSRF or the mutation budget, which is easy to
  * miss route by route.
  */
-export function operatorMutation(rule?: RateLimitRule) {
-  return [requireAuth(), requireCsrf(), ...(rule ? [mutationRateLimit(rule)] : [])] as const;
+export function operatorMutation(rule?: RateLimitRule, limiter?: SharedRateLimiter) {
+  return [
+    requireAuth(),
+    requireCsrf(),
+    ...(rule ? [limiter ? mutationRateLimitWith(limiter, rule) : mutationRateLimit(rule)] : []),
+  ] as const;
 }

@@ -21,6 +21,10 @@ export const AUDIT_EVENTS = {
   dispatchAcknowledged: 'dispatch.acknowledged',
   signalRecorded: 'signal.recorded',
   signalsLiveSync: 'signals.live_sync',
+  responderCreated: 'responder.created',
+  responderUpdated: 'responder.updated',
+  mfaEnrolled: 'mfa.enrolled',
+  mfaDisabled: 'mfa.disabled',
 } as const;
 
 export type AuditEvent = (typeof AUDIT_EVENTS)[keyof typeof AUDIT_EVENTS];

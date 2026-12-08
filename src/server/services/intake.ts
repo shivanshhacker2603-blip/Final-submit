@@ -147,7 +147,7 @@ export async function intakeReport(
   const priority = priorityFor(extraction, assessment.verificationStatus);
   const incidentId = idFactory();
 
-  const incidentStatement = deps.incidents.insertStatement({
+  const incidentStatement = await deps.incidents.insertStatement({
     id: incidentId,
     createdAt: receivedAtIso,
     status: 'new',

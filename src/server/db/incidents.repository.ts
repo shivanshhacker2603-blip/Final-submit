@@ -1,4 +1,5 @@
 import type { Db, SqlStatement } from './client';
+import type { FieldEncryption } from '../security/encryption';
 import type {
   Category,
   IncidentStatus,
@@ -106,10 +107,18 @@ function escapeLike(term: string): string {
 }
 
 export class IncidentRepository {
-  constructor(private readonly db: Db) {}
+  constructor(
+    private readonly db: Db,
+    private readonly encryption: FieldEncryption | null = null,
+  ) {}
 
-  /** The row insert as a statement, so intake can commit it with its audit trail. */
-  insertStatement(input: NewIncidentRow): SqlStatement {
+  /**
+   * The row insert as a statement, so intake can commit it with its audit trail.
+   * Raw report text is the sensitive at-rest field: it is encrypted when a key
+   * is configured, while every queried/filtered column stays plaintext.
+   */
+  async insertStatement(input: NewIncidentRow): Promise<SqlStatement> {
+    const rawText = this.encryption ? await this.encryption.encrypt(input.rawText) : input.rawText;
     return {
       sql: `INSERT INTO incidents (
            id, created_at, updated_at, status, category, severity, title, summary, location_text, region,
@@ -152,7 +161,7 @@ export class IncidentRepository {
         input.engineNote,
         input.sourceType,
         input.language,
-        input.rawText,
+        rawText,
         input.redactedText,
         input.voiceUsed ? 1 : 0,
         input.photoThumb ?? null,
@@ -163,11 +172,32 @@ export class IncidentRepository {
   }
 
   async create(input: NewIncidentRow): Promise<void> {
-    await this.db.batch([this.insertStatement(input)]);
+    await this.db.batch([await this.insertStatement(input)]);
   }
 
   async findById(id: string): Promise<IncidentRow | null> {
-    return (await this.db.query<IncidentRow>(`SELECT ${COLUMNS} FROM incidents WHERE id = ?`).get(id)) ?? null;
+    const row = (await this.db.query<IncidentRow>(`SELECT ${COLUMNS} FROM incidents WHERE id = ?`).get(id)) ?? null;
+    return row ? await this.decryptRow(row) : null;
+  }
+
+  /** Plaintext legacy rows are upgraded in place; encrypted values are skipped. */
+  async encryptLegacyRawText(): Promise<number> {
+    if (!this.encryption) return 0;
+    const rows = await this.db.query<{ id: string; raw_text: string }>('SELECT id, raw_text FROM incidents').all();
+    let updated = 0;
+    for (const row of rows) {
+      if (row.raw_text.startsWith('v1.')) continue;
+      await this.db
+        .query('UPDATE incidents SET raw_text = ? WHERE id = ?')
+        .run(await this.encryption.encrypt(row.raw_text), row.id);
+      updated += 1;
+    }
+    return updated;
+  }
+
+  private async decryptRow(row: IncidentRow): Promise<IncidentRow> {
+    if (!this.encryption) return row;
+    return { ...row, raw_text: await this.encryption.decrypt(row.raw_text) };
   }
 
   private buildWhere(filter: Omit<IncidentListFilter, 'page' | 'pageSize'>): {
@@ -272,13 +302,14 @@ export class IncidentRepository {
   }
 
   async findRecentByCategory(category: Category, sinceIso: string): Promise<IncidentRow[]> {
-    return await this.db
+    const rows = await this.db
       .query<IncidentRow>(
         `SELECT ${COLUMNS} FROM incidents
           WHERE category = ? AND created_at >= ? AND status != 'duplicate'
           ORDER BY created_at DESC LIMIT 25`,
       )
       .all(category, sinceIso);
+    return await Promise.all(rows.map((row) => this.decryptRow(row)));
   }
 
   async metrics(): Promise<{

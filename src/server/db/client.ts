@@ -188,6 +188,9 @@ export async function migrate(db: Db): Promise<MigrationResult> {
   await ensureColumn(db, 'audit_log', 'prev_hash', 'TEXT');
   await ensureColumn(db, 'audit_log', 'hash', 'TEXT');
   await ensureColumn(db, 'incidents', 'voice_used', 'INTEGER NOT NULL DEFAULT 0');
+  await ensureColumn(db, 'users', 'mfa_secret_enc', 'TEXT');
+  await ensureColumn(db, 'users', 'mfa_enabled_at', 'TEXT');
+  await ensureColumn(db, 'users', 'mfa_last_step', 'INTEGER');
 
   try {
     const existing = await db.query<{ id: string }>('SELECT id FROM schema_migrations WHERE id = ?').get(version);

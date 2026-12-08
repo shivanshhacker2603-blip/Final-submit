@@ -1,5 +1,5 @@
 import type { SessionUser } from '../../shared/schemas';
-import type { SessionRepository, UserRepository } from '../db/users.repository';
+import type { SessionRepository, UserRepository, UserRow } from '../db/users.repository';
 import { hashPassword, verifyAgainstDummy, verifyPassword } from './password';
 import { generateToken, hashToken } from './session';
 
@@ -22,16 +22,33 @@ export interface AuthenticatedSession {
   csrfToken: string;
 }
 
+export type LoginOutcome =
+  { status: 'invalid' } | { status: 'mfa'; user: UserRow } | { status: 'session'; session: CreatedSession };
+
 export class AuthService {
   constructor(private readonly deps: AuthServiceDeps) {}
 
-  async login(email: string, password: string): Promise<CreatedSession | null> {
+  /**
+   * Password step of a login. The HTTP route uses this so an MFA-enabled
+   * account can never receive a session from the password alone.
+   */
+  async beginLogin(email: string, password: string): Promise<LoginOutcome> {
     const normalizedEmail = email.trim().toLowerCase();
     const user = await this.deps.users.findByEmail(normalizedEmail);
 
     const valid = user ? await verifyPassword(password, user.password_hash) : await verifyAgainstDummy(password);
-    if (!user || !valid) return null;
+    if (!user || !valid) return { status: 'invalid' };
+    if (user.mfa_enabled_at && user.mfa_secret_enc) return { status: 'mfa', user };
+    return { status: 'session', session: await this.issueSession(user) };
+  }
 
+  /** Used by password-only service tests and by a completed second factor. */
+  async login(email: string, password: string): Promise<CreatedSession | null> {
+    const outcome = await this.beginLogin(email, password);
+    return outcome.status === 'session' ? outcome.session : null;
+  }
+
+  async issueSession(user: Pick<UserRow, 'id' | 'email' | 'display_name' | 'role'>): Promise<CreatedSession> {
     const token = generateToken();
     const csrfToken = generateToken();
     const now = this.deps.now();

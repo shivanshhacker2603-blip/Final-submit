@@ -58,6 +58,27 @@ export type ExtractionEngine = (typeof EXTRACTION_ENGINES)[number];
 export const PRIORITY_BANDS = ['S1', 'S2', 'S3', 'S4'] as const;
 export type PriorityBand = (typeof PRIORITY_BANDS)[number];
 
+/**
+ * Responder directory vocabulary. `sample` is deliberately distinct from
+ * `unverified`: sample rows are clearly labelled training data, never a claim
+ * that a real organisation exists or is available.
+ */
+export const RESPONDER_CATEGORIES = [
+  'fire',
+  'medical',
+  'police',
+  'water_rescue',
+  'shelter',
+  'logistics',
+  'utilities',
+  'other',
+] as const;
+export type ResponderCategory = (typeof RESPONDER_CATEGORIES)[number];
+export const RESPONDER_VERIFICATION_STATUSES = ['verified', 'unverified', 'sample'] as const;
+export type ResponderVerificationStatus = (typeof RESPONDER_VERIFICATION_STATUSES)[number];
+export const RESPONDER_AVAILABILITY = ['unknown', 'available', 'limited', 'unavailable'] as const;
+export type ResponderAvailability = (typeof RESPONDER_AVAILABILITY)[number];
+
 export const CATEGORY_LABELS: Record<Category, string> = {
   flood: 'Flood / water',
   fire: 'Fire / smoke',

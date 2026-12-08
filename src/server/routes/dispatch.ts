@@ -5,7 +5,8 @@ import type { AppConfig } from '../config';
 import type { ActionRepository } from '../db/actions.repository';
 import type { AuditRepository } from '../db/audit.repository';
 import type { DispatchReceiptRepository } from '../db/dispatch-receipts.repository';
-import { rateLimit, type AppEnv } from '../http/security';
+import { rateLimitWith, type AppEnv } from '../http/security';
+import type { SharedRateLimiter } from '../http/rate-limiter';
 import { parseWith } from '../http/validate';
 import { SIGNATURE_HEADER, verifySignature } from '../services/dispatch';
 
@@ -26,13 +27,14 @@ export function createDispatchRoutes(deps: {
   actions: ActionRepository;
   audit: AuditRepository;
   receipts: DispatchReceiptRepository;
+  limiter: SharedRateLimiter;
   now: () => Date;
 }): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
 
   router.post(
     '/ack',
-    rateLimit(deps.config.rateLimits.ingest, (c) => `dispatch-ack:${c.get('clientIp')}`),
+    rateLimitWith(deps.limiter, deps.config.rateLimits.ingest, (c) => `dispatch-ack:${c.get('clientIp')}`),
     async (c) => {
       const secret = deps.config.dispatchWebhookSecret;
       if (!deps.config.dispatchWebhookUrl || !secret) {

@@ -1,7 +1,12 @@
 import { createExtractor } from './ai/extractor';
 import { createGeminiClient } from './ai/gemini';
 import { AuthService } from './auth/service';
+import { MfaService } from './auth/mfa';
 import type { AppConfig } from './config';
+import { MfaRepository } from './db/mfa.repository';
+import { ResponderRepository } from './db/responders.repository';
+import { SharedRateLimiter } from './http/rate-limiter';
+import { createFieldEncryption, type FieldEncryption } from './security/encryption';
 import { ActionRepository } from './db/actions.repository';
 import { AuditRepository } from './db/audit.repository';
 import type { Db } from './db/client';
@@ -16,6 +21,11 @@ import { createWeatherChecker } from './services/weather';
 
 export interface ServiceContainer {
   auth: AuthService;
+  mfa: MfaService;
+  encryption: FieldEncryption | null;
+  rateLimits: SharedRateLimiter;
+  responders: ResponderRepository;
+  encryptLegacyRawText: () => Promise<number>;
   incidents: IncidentService;
   intake: IntakeDeps;
   signals: SignalRepository;
@@ -41,13 +51,19 @@ export interface ContainerOptions {
 export function createContainer(options: ContainerOptions): ServiceContainer {
   const { config, db, now, fetchImpl } = options;
 
-  const incidentsRepo = new IncidentRepository(db);
+  const encryption = createFieldEncryption(
+    config.dataEncryptionKey ? { current: config.dataEncryptionKey, previous: config.previousEncryptionKeys } : null,
+  );
+  const rateLimits = new SharedRateLimiter(db, now);
+  const incidentsRepo = new IncidentRepository(db, encryption);
   const actionsRepo = new ActionRepository(db);
   const signalsRepo = new SignalRepository(db);
   const usersRepo = new UserRepository(db);
   const sessionsRepo = new SessionRepository(db);
   const auditRepo = new AuditRepository(db);
   const dispatchReceiptsRepo = new DispatchReceiptRepository(db);
+  const mfaRepo = new MfaRepository(db);
+  const respondersRepo = new ResponderRepository(db);
 
   const gemini = createGeminiClient(config, fetchImpl ?? fetch);
   const extractor = createExtractor({ gemini });
@@ -68,6 +84,16 @@ export function createContainer(options: ContainerOptions): ServiceContainer {
     sessions: sessionsRepo,
     sessionTtlHours: config.sessionTtlHours,
     now,
+  });
+
+  const mfa = new MfaService({
+    auth,
+    users: usersRepo,
+    mfa: mfaRepo,
+    encryption,
+    now,
+    issuer: config.mfaIssuer,
+    challengeTtlSeconds: config.mfaChallengeTtlSeconds,
   });
 
   const intake: IntakeDeps = {
@@ -96,6 +122,11 @@ export function createContainer(options: ContainerOptions): ServiceContainer {
 
   return {
     auth,
+    mfa,
+    encryption,
+    rateLimits,
+    responders: respondersRepo,
+    encryptLegacyRawText: () => incidentsRepo.encryptLegacyRawText(),
     incidents,
     intake,
     signals: signalsRepo,

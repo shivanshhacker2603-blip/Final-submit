@@ -118,3 +118,91 @@
   font-size: 0.88rem;
   color: var(--ink-soft);
 }
+
+/* --- responder directory and account security ---------------------------- */
+
+.directory-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.directory-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.directory-list__item {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.directory-list__item:first-child {
+  padding-top: 0;
+}
+
+.directory-list__item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.directory-list__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.directory-list__head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px 16px;
+  margin: 10px 0 0;
+}
+
+.meta-grid dt {
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+}
+
+.meta-grid dd {
+  margin: 2px 0 0;
+  font-size: 0.88rem;
+}
+
+.recovery-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 6px 16px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.code-block {
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+}

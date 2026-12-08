@@ -18,10 +18,12 @@ import { ActionRepository } from '../src/server/db/actions.repository';
 import { SignalRepository } from '../src/server/db/signals.repository';
 import { UserRepository } from '../src/server/db/users.repository';
 import { AuditRepository } from '../src/server/db/audit.repository';
+import { ResponderRepository } from '../src/server/db/responders.repository';
 import { createExtractor } from '../src/server/ai/extractor';
 import { createWeatherChecker } from '../src/server/services/weather';
 import { intakeReport } from '../src/server/services/intake';
 import { hashPassword } from '../src/server/auth/password';
+import { createFieldEncryption } from '../src/server/security/encryption';
 
 const config = loadConfig();
 const db = openSqliteDatabase(config.databasePath);
@@ -29,10 +31,14 @@ await migrate(db);
 
 const now = (): Date => new Date();
 const users = new UserRepository(db);
-const incidents = new IncidentRepository(db);
+const encryption = createFieldEncryption(
+  config.dataEncryptionKey ? { current: config.dataEncryptionKey, previous: config.previousEncryptionKeys } : null,
+);
+const incidents = new IncidentRepository(db, encryption);
 const actions = new ActionRepository(db);
 const signals = new SignalRepository(db);
 const audit = new AuditRepository(db);
+const responders = new ResponderRepository(db);
 
 // --- operator -------------------------------------------------------------
 const email = (process.env.SEED_OPERATOR_EMAIL?.trim() || 'coordinator@lifeline.local').toLowerCase();
@@ -172,6 +178,60 @@ if (incidentCount > 0) {
     created += 1;
   }
   console.log(`Demo incidents created through the real intake pipeline: ${created}`);
+}
+
+// --- sample responder directory -------------------------------------------
+// These are *training records*, never invented real services: names are
+// prefixed, contacts are absent, and verification_status is 'sample'.
+const existingResponders = await responders.list({ limit: 1 });
+if (existingResponders.length === 0) {
+  const samples = [
+    {
+      name: 'Sample — Riverside search and rescue cell',
+      organization: 'Lifeline Bridge demo dataset',
+      category: 'water_rescue' as const,
+      region: 'Demo region — Chennai',
+      capabilities: ['boat rescue', 'water evacuation'],
+      notes: 'Training record. Not a real unit and not contactable.',
+    },
+    {
+      name: 'Sample — District medical response desk',
+      organization: 'Lifeline Bridge demo dataset',
+      category: 'medical' as const,
+      region: 'Demo region — Chennai',
+      capabilities: ['triage', 'ambulance coordination'],
+      notes: 'Training record. Not a real service and not contactable.',
+    },
+    {
+      name: 'Sample — Emergency shelter coordination',
+      organization: 'Lifeline Bridge demo dataset',
+      category: 'shelter' as const,
+      region: 'Demo region — Guwahati',
+      capabilities: ['temporary shelter', 'family reunification'],
+      notes: 'Training record. Not a real shelter and not contactable.',
+    },
+    {
+      name: 'Sample — Utility restoration liaison',
+      organization: 'Lifeline Bridge demo dataset',
+      category: 'utilities' as const,
+      region: 'Demo region — Patna',
+      capabilities: ['power restoration', 'water supply'],
+      notes: 'Training record. Not a real utility and not contactable.',
+    },
+  ];
+
+  for (const sample of samples) {
+    await responders.create(
+      {
+        ...sample,
+        verificationStatus: 'sample' as const,
+        availability: 'unknown' as const,
+      },
+      'seed:demo',
+      now().toISOString(),
+    );
+  }
+  console.log(`Sample responder records created: ${samples.length} (marked 'sample'; see README)`);
 }
 
 db.close();

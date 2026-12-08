@@ -12,6 +12,7 @@ import { configureLogger } from './logger';
 import { createAuthRoutes } from './routes/auth';
 import { createDispatchRoutes } from './routes/dispatch';
 import { createIncidentRoutes } from './routes/incidents';
+import { createResponderRoutes } from './routes/responders';
 import { createSignalRoutes } from './routes/signals';
 import type { IncidentService } from './services/incidents';
 
@@ -59,6 +60,9 @@ export async function createServerContext(options: ServerContextOptions): Promis
 
   await migrate(db);
   const services = createContainer({ config, db, now, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) });
+  // Idempotent: plaintext raw report text written before encryption was
+  // configured is encrypted in place, so old and new rows read the same way.
+  if (services.encryption) await services.encryptLegacyRawText();
   const assets = options.assets;
 
   const app = new Hono<AppEnv>();
@@ -72,6 +76,11 @@ export async function createServerContext(options: ServerContextOptions): Promis
       status: 'ok',
       time: now().toISOString(),
       engine: { geminiConfigured: services.geminiConfigured, weatherEnabled: config.weatherEnabled },
+      security: {
+        encryptionAtRest: services.encryption !== null,
+        mfaAvailable: services.mfa.available,
+        rateLimits: services.rateLimits.mode(),
+      },
     }),
   );
 
@@ -80,8 +89,36 @@ export async function createServerContext(options: ServerContextOptions): Promis
   // Tamper-evidence for the whole audit log, available to any signed-in operator.
   app.get('/api/audit/integrity', requireAuth(), async (c) => c.json(await services.audit.verifyChain()));
 
-  app.route('/api/auth', createAuthRoutes(services.auth, config));
-  app.route('/api/incidents', createIncidentRoutes({ incidents: services.incidents, intake: services.intake, config }));
+  app.route(
+    '/api/auth',
+    createAuthRoutes({
+      auth: services.auth,
+      mfa: services.mfa,
+      audit: services.audit,
+      config,
+      limiter: services.rateLimits,
+      now,
+    }),
+  );
+  app.route(
+    '/api/incidents',
+    createIncidentRoutes({
+      incidents: services.incidents,
+      intake: services.intake,
+      config,
+      limiter: services.rateLimits,
+    }),
+  );
+  app.route(
+    '/api/responders',
+    createResponderRoutes({
+      responders: services.responders,
+      audit: services.audit,
+      config,
+      limiter: services.rateLimits,
+      now,
+    }),
+  );
   app.route(
     '/api/dispatch',
     createDispatchRoutes({
@@ -89,6 +126,7 @@ export async function createServerContext(options: ServerContextOptions): Promis
       actions: services.actions,
       audit: services.audit,
       receipts: services.dispatchReceipts,
+      limiter: services.rateLimits,
       now,
     }),
   );
@@ -100,6 +138,7 @@ export async function createServerContext(options: ServerContextOptions): Promis
       audit: services.audit,
       now,
       config,
+      limiter: services.rateLimits,
       ...(services.fetchImpl ? { fetchImpl: services.fetchImpl } : {}),
     }),
   );

@@ -3,6 +3,8 @@
  * validated, so the rest of the codebase never touches `process.env`.
  */
 
+import { parseEncryptionKey } from './security/encryption';
+
 export type AppEnv = 'development' | 'production' | 'test';
 export type EnvSource = Record<string, string | undefined>;
 
@@ -37,6 +39,13 @@ export interface AppConfig {
   liveFeedTimeoutMs: number;
   /** Retained evidence previews older than this are purged. */
   evidenceRetentionDays: number;
+  /** AES-256 key for sensitive fields; null leaves data unencrypted (legacy mode). */
+  dataEncryptionKey: string | null;
+  /** Decrypt-only keys, used during a rotation window. */
+  previousEncryptionKeys: string[];
+  /** Shown in authenticator apps; MFA is only available when a key is set. */
+  mfaIssuer: string;
+  mfaChallengeTtlSeconds: number;
   seedOperator: OperatorSeed | null;
   rateLimits: {
     ingest: RateLimitRule;
@@ -130,6 +139,25 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
     throw new ConfigError('DISPATCH_WEBHOOK_SECRET requires DISPATCH_WEBHOOK_URL');
   }
 
+  const encryptionKeyRaw = source.DATA_ENCRYPTION_KEY?.trim() ?? '';
+  if (encryptionKeyRaw) {
+    try {
+      parseEncryptionKey(encryptionKeyRaw);
+    } catch (error) {
+      throw new ConfigError(error instanceof Error ? error.message : 'DATA_ENCRYPTION_KEY is invalid');
+    }
+  }
+  const previousEncryptionKeys = splitList(source.DATA_ENCRYPTION_KEY_PREVIOUS);
+  for (const key of previousEncryptionKeys) {
+    try {
+      parseEncryptionKey(key);
+    } catch (error) {
+      throw new ConfigError(
+        error instanceof Error ? error.message : 'DATA_ENCRYPTION_KEY_PREVIOUS contains an invalid key',
+      );
+    }
+  }
+
   return {
     env,
     // 0 asks the runtime for an ephemeral port (common on hosting platforms).
@@ -167,6 +195,14 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
       min: 1,
       max: 3650,
       name: 'EVIDENCE_RETENTION_DAYS',
+    }),
+    dataEncryptionKey: encryptionKeyRaw.length > 0 ? encryptionKeyRaw : null,
+    previousEncryptionKeys,
+    mfaIssuer: source.MFA_ISSUER?.trim() || 'Lifeline Bridge',
+    mfaChallengeTtlSeconds: parseInteger(source.MFA_CHALLENGE_TTL_SECONDS, 300, {
+      min: 60,
+      max: 900,
+      name: 'MFA_CHALLENGE_TTL_SECONDS',
     }),
     seedOperator:
       seedEmail && seedPassword

@@ -3,6 +3,7 @@ import type { AppConfig } from '../config';
 import type { SignalRepository } from '../db/signals.repository';
 import type { AuditRepository } from '../db/audit.repository';
 import { operatorMutation, requireAuth } from '../http/security';
+import type { SharedRateLimiter } from '../http/rate-limiter';
 import { parseWith, queryObject, readJson } from '../http/validate';
 import { AUDIT_EVENTS } from '../../shared/audit-events';
 import { signalInputSchema, signalQuerySchema } from '../../shared/schemas';
@@ -19,6 +20,7 @@ export function createSignalRoutes(deps: {
   audit: AuditRepository;
   now: () => Date;
   config: AppConfig;
+  limiter: SharedRateLimiter;
   fetchImpl?: typeof fetch;
 }): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
@@ -31,7 +33,7 @@ export function createSignalRoutes(deps: {
 
   // Pulls the configured public feeds on demand. Kept out of `GET /signals` so
   // a read never depends on (or waits for) an external provider.
-  router.post('/sync', ...operatorMutation(deps.config.rateLimits.mutation), async (c) => {
+  router.post('/sync', ...operatorMutation(deps.config.rateLimits.mutation, deps.limiter), async (c) => {
     const report = await syncLiveSignals({
       signals: deps.signals,
       audit: deps.audit,
@@ -44,7 +46,7 @@ export function createSignalRoutes(deps: {
     return c.json(report);
   });
 
-  router.post('/', ...operatorMutation(deps.config.rateLimits.mutation), async (c) => {
+  router.post('/', ...operatorMutation(deps.config.rateLimits.mutation, deps.limiter), async (c) => {
     const input = parseWith(signalInputSchema, await readJson(c));
     const now = deps.now();
     const signal = await deps.signals.create(

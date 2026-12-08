@@ -1,5 +1,8 @@
 import type {
   ACTION_STATUSES,
+  ResponderAvailability,
+  ResponderCategory,
+  ResponderVerificationStatus,
   CATEGORIES,
   CHECK_OUTCOMES,
   EXTRACTION_ENGINES,
@@ -153,6 +156,46 @@ export interface SessionUser {
 export interface AuthSessionResponse {
   user: SessionUser;
   csrfToken: string;
+}
+
+/** A password was correct but a second factor is still required. */
+export interface MfaChallengeResponse {
+  mfaRequired: true;
+  challengeToken: string;
+  expiresInSeconds: number;
+}
+
+export type LoginResponse = AuthSessionResponse | MfaChallengeResponse;
+
+export interface MfaStatus {
+  /** False when no encryption key is configured, so enrolment cannot be safe. */
+  available: boolean;
+  enabled: boolean;
+  /** A secret exists but has not been confirmed with a code yet. */
+  pending: boolean;
+  recoveryCodesRemaining: number;
+}
+
+/** A directory entry. `availability` is only meaningful with a source. */
+export interface ResponderRecord {
+  id: string;
+  name: string;
+  organization: string;
+  category: ResponderCategory;
+  region: string;
+  locality: string | null;
+  contactPhone: string | null;
+  contactEmail: string | null;
+  capabilities: string[];
+  verificationStatus: ResponderVerificationStatus;
+  verificationSourceUrl: string | null;
+  verifiedAt: string | null;
+  verifiedBy: string | null;
+  availability: ResponderAvailability;
+  availabilitySource: string | null;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface IncidentDetail extends IncidentSummary {

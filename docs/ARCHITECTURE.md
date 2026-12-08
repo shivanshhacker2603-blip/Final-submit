@@ -49,6 +49,10 @@ Single deployable unit, layered, no microservices.
 | `client/lib/usePhotoAttachment.ts` | Photo validation, base64 read and the single preview object URL's lifecycle | Know the submission payload |
 | `ai/heuristic/` | Offline extraction split into lexicon, normaliser and extractor | Produce facts the text does not contain |
 | `services/incidents/` | Operator facade over `reads`, `verification` and `actions`; a status transition and its audit entry are written together, and the facade keeps the old `IncidentService` surface | Trust ids from the client |
+| `auth/mfa.ts`, `auth/totp.ts` | TOTP enrolment/verification, hashed single-use challenges and recovery codes, replay CAS on the accepted step | Trust a code without consuming its challenge |
+| `http/rate-limiter.ts` | Shared database counters with a bounded in-process fallback; hashed keys | Read-then-write counters |
+| `security/encryption.ts` | AES-256-GCM field encryption, versioned ciphertext, rotation window | Store keys in the database |
+| `db/responders.repository.ts` | Directory queries, evidence validation and duplicate prevention by unique index | Trust client-supplied verification |
 | `services/live-signals/` | One module per connector (`gdacs`, `tfl`), shared parser/value helpers, and a synchroniser that alone validates, dedupes, writes and audits | Let a connector write or dedupe |
 | `ai/extractor.ts` | Engine selection, schema validation, normalisation | Leak provider errors to users |
 | `db/*.repository.ts` | SQL and row mapping | Business rules |
@@ -86,6 +90,10 @@ The dependency direction is one-way: `client`/`routes` → `services` → `db`/`
 | `actions` | Human-approved responses | `incident_id`, `status`, `decided_*` | incident, status+created |
 | `audit_log` | Append-only, hash-chained trail (`prev_hash`, `hash`; SHA-256 over prev hash, row identity, event, actor, detail and time; unique `prev_hash` is the chain CAS) | `entity`, `entity_id`, `event`, `actor`, `prev_hash`, `hash` | entity+entity_id+created, unique prev_hash |
 | `dispatch_receipts` | Consumed delivery ids; the primary-key INSERT is the replay check | `delivery_id` PK, `incident_id`, `action_id`, `status`, `received_at` | delivery_id, action_id |
+| `responders` | Operator directory; verification status + source, availability only with a named source, `sample` rows for training data | identity, organisation, category, region, contacts, `verification_status`, `availability`, timestamps | unique (name_key, region_key), category+region, verification |
+| `rate_limits` | Shared fixed-window counters (one row per hashed key) | `key` PK, `count`, `reset_at` | key, reset_at |
+| `mfa_challenges` | Single-use second-factor challenges (hashed ids) | `id` PK, `user_id`, `attempts`, `expires_at`, `consumed_at` | user, expiry |
+| `mfa_recovery_codes` | One-time recovery codes (hashed) | `id` PK, `user_id`, `code_hash`, `used_at` | user+used |
 
 JSON arrays are used for short, bounded lists (needs, hazards) because they are always read whole with the incident.
 Foreign keys are enforced; `ON DELETE CASCADE` keeps dependent rows consistent. Migrations are idempotent and recorded

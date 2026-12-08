@@ -11,10 +11,13 @@ import {
 import type { SessionUser } from '../../src/shared/schemas';
 import { ApiError, api, onUnauthorized, setCsrfToken } from './api';
 
+export type SignInResult = { mfaRequired: false } | { mfaRequired: true; challengeToken: string };
+
 interface AuthContextValue {
   status: 'loading' | 'signed-out' | 'signed-in';
   user: SessionUser | null;
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string) => Promise<SignInResult>;
+  completeMfa: (challengeToken: string, code: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -51,12 +54,28 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     };
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const session = await api.login(email, password);
+  const adopt = useCallback((session: { csrfToken: string; user: SessionUser }) => {
     setCsrfToken(session.csrfToken);
     setUser(session.user);
     setStatus('signed-in');
   }, []);
+
+  const signIn = useCallback(
+    async (email: string, password: string): Promise<SignInResult> => {
+      const result = await api.login(email, password);
+      if ('mfaRequired' in result) return { mfaRequired: true, challengeToken: result.challengeToken };
+      adopt(result);
+      return { mfaRequired: false };
+    },
+    [adopt],
+  );
+
+  const completeMfa = useCallback(
+    async (challengeToken: string, code: string) => {
+      adopt(await api.mfaVerify(challengeToken, code));
+    },
+    [adopt],
+  );
 
   const signOut = useCallback(async () => {
     try {
@@ -71,7 +90,10 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     }
   }, []);
 
-  const value = useMemo(() => ({ status, user, signIn, signOut }), [status, user, signIn, signOut]);
+  const value = useMemo(
+    () => ({ status, user, signIn, completeMfa, signOut }),
+    [status, user, signIn, completeMfa, signOut],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

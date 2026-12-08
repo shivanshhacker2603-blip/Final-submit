@@ -48,7 +48,7 @@ Decided before implementation, derived only from the problem statement.
 | 9 | Persistence + audit | Nothing lost between requests; reconstruct decisions | SQLite schema with indexes; append-only `audit_log`; four entries per intake | `db/schema.sql`, `db/audit.repository.ts` | `api.test.ts` (audit trail assertions), `security.test.ts` | Restarting the server preserves incidents |
 | 10 | Security/privacy | Protect people reporting emergencies | PBKDF2-SHA256, server-side sessions, CSRF + Origin, parameterised SQL, sanitisation, PII redaction, upload sniffing, per-address/per-account/per-operator rate limits, CSP | see [SECURITY.md](SECURITY.md) | `security.test.ts`, `hardening.test.ts`, `api.test.ts` | 21 security tests + header checks in smoke |
 | 11 | Accessible UI | Usable with keyboard/screen reader/mobile | Semantic landmarks, labelled controls, focus rings, 44 px targets, text+colour status, reduced motion, responsive breakpoints | `client/**`, `client/styles/**` | `a11y.test.tsx` (8 axe scans) | Zero axe violations at any impact, not only serious/critical |
-| 12 | Tests + docs | Verifiable by another engineer | 328 automated tests, three browser journeys, a workerd runtime check, live smoke script, README, architecture, API, security, testing, deployment docs | `tests/**`, `e2e/**`, `docs/**`, `scripts/smoke.ts`, `scripts/worker-check.ts` | `bun test`, `bun run test:smoke`, `bun run test:e2e`, `bun run test:worker` | 328 pass / 0 fail; SMOKE PASSED; E2E passed; WORKER RUNTIME CHECK PASSED |
+| 12 | Tests + docs | Verifiable by another engineer | 348 automated tests, three browser journeys, a workerd runtime check, live smoke script, README, architecture, API, security, testing, deployment docs | `tests/**`, `e2e/**`, `docs/**`, `scripts/smoke.ts`, `scripts/worker-check.ts` | `bun test`, `bun run test:smoke`, `bun run test:e2e`, `bun run test:worker` | 348 pass / 0 fail; SMOKE PASSED; E2E passed; WORKER RUNTIME CHECK PASSED |
 
 ## 3. Alignment audit: what is *not* claimed
 
@@ -81,7 +81,7 @@ requirements.
 
 **Verdict.** Mandatory requirements 1–6 are genuinely met. Traffic and humanitarian news are now live feeds rather than
 operator data entry (G4 fixed); evidence is retained as a bounded, authenticated, expiring preview (G3 fixed); signal
-independence is enforced by provenance (G5 fixed); and dispatch now has a signed delivery receipt (G6 mitigated).
+independence is enforced by provenance (G5 fixed); and dispatch now has a signed delivery receipt and a coordinator-managed responder directory (G6 mitigated).
 G6's operational half — a responder directory or messaging provider — remains external, and G8 remains a deployment
 concern rather than a prototype defect.
 
@@ -92,8 +92,8 @@ concern rather than a prototype defect.
 | Code Quality | 25 | **25** | Clean layering, strict TS, Prettier + ESLint at zero warnings, full CI, shared audit vocabulary, coverage gated per area, shared resource/mutation hooks, 12-module stylesheet, no dead branches; the incident service is now three cohesive collaborators behind a stable facade and no source module is above ~320 lines |
 | Problem Statement Alignment | 25 | **24** | End-to-end pipeline is real, live traffic/news corroborate reports, approved actions leave the system with signed receipts, evidence is retained and expiring, signal independence is enforced; uploads are still single-artefact and no responder directory/provider is bundled (G6) |
 | Security | 15 | **14** | Strong auth/CSRF/SQL/XSS posture, PBKDF2 with constant-time checks, per-address + per-account + per-operator limits, dependency audit in CI, tamper-evident hash-chained audit log; no MFA/SSO, in-process limiter, single-node database |
-| Efficiency | 12 | **12** | Concurrent evidence checks, one atomic batch per report, parallel aggregates, indexes, caching, small bundle, mutations return the new incident + audit (no client refetch), and a measured intake profile (200 requests, 85.5 req/s, p95 293 ms, 0 failures); weather still runs inside intake, bounded and concurrent |
-| Testing | 13 | **13** | 328 tests/1,127 assertions, 97.54% lines / 94.99% functions behind a per-area coverage gate, DOM tests for both data pages, a Playwright journey from intake to approved action, full-page axe scans at desktop/mobile/200% zoom, the deployed bundle checked on workerd with D1 and ASSETS, provider/connector/D1-adapter contracts, smoke journey in CI, live Gemini and live feeds exercised; one browser engine only |
+| Efficiency | 12 | **12** | Concurrent evidence checks, one atomic batch per report, parallel aggregates, indexes, caching, small bundle, mutations return the new incident + audit (no client refetch), and a measured intake profile (200 requests, 56.3 req/s, p95 442 ms, 0 failures); weather still runs inside intake, bounded and concurrent |
+| Testing | 13 | **13** | 348 tests/1,214 assertions, 96.31% lines / 94.01% functions behind a per-area coverage gate, DOM tests for both data pages, a Playwright journey from intake to approved action, full-page axe scans at desktop/mobile/200% zoom, the deployed bundle checked on workerd with D1 and ASSETS, provider/connector/D1-adapter contracts, smoke journey in CI, live Gemini and live feeds exercised; one browser engine only |
 | Accessibility | 10 | **10** | Axe-clean components and now full rendered pages at three viewports with no horizontal overflow, route focus + document titles, labelled/associated errors, keyboard/reduced-motion work, busy controls stay focusable; a manual screen-reader walkthrough is still not performed |
 | **Total** | **100** | **98** | |
 
@@ -105,7 +105,7 @@ in the project); **ESLint 9 flat config with type-aware rules, React hooks and j
   every push and PR; one-way dependencies
 (`routes → services → db/ai → shared`); single responsibility per module; validated central configuration with no
 `process.env` reads elsewhere; parameterised SQL; no dead exports after a deliberate sweep; meaningful comments only on
-non-obvious rules; 328 tests in ~20 s; no ORM or framework magic. **Prettier is configured and enforced in CI**, the
+non-obvious rules; 348 tests in ~24 s; no ORM or framework magic. **Prettier is configured and enforced in CI**, the
 incident page was split into `IncidentFactsCard`, `TriageCard`, `FactorList` and `AuditTrail`, the signal page was split
 into `SignalForm` and `SignalList` (page down to 143 lines), and audit event names now come from the shared
 `AUDIT_EVENTS` map instead of repeated string literals. The 1,428-line stylesheet is now an entry point that imports
@@ -171,21 +171,27 @@ session tokens hashed at rest, HttpOnly, SameSite=Strict, revocable; CSRF token 
 independent layers); every query parameterised and a test feeding `' OR 1=1 --`; markup neutralised before storage;
 prompt-injection instruction and provider input sanitisation; image magic-byte sniffing with decoded size caps; strict
 CSP on every response including static assets and the Bun file adapter; generic 500s with correlation ids; object-level
-authorization on action ids; **per-address login + per-account login + per-operator mutation budgets**, all bounded in
-memory, with the account key normalised exactly like the authentication lookup; **the report, its signal links, its
+authorization on action ids; **per-address login + per-account login + per-operator mutation budgets on a shared database counter** with hashed keys
+and a degraded-but-never-disabled local fallback, and the account key normalised exactly like the authentication lookup;
+**TOTP two-factor authentication** with an AES-GCM encrypted secret, hashed single-use recovery codes, a five-attempt
+challenge lock, a replay CAS on the accepted time step, and password re-authentication for enrolment/removal;
+**AES-256-GCM field encryption** for raw report text with versioned ciphertext, a rotation key window, and an idempotent
+plaintext migration; a **verified responder directory** whose availability can only be recorded with a named source and
+whose sample rows cannot be promoted to verified; **the report, its signal links, its
 actions and its audit trail commit in one database transaction** (`BEGIN IMMEDIATE` on SQLite, `batch()` on D1), and a
 failed audit write rolls the whole report back; the hash chain is **CAS-enforced by a unique index on `prev_hash`**, so
 concurrent writers retry from the new head instead of forking; dispatch receipts are consumed by a durable unique
 INSERT, so a replay is refused atomically; `bun audit` runs in CI. Security choices are tested, not asserted.
 
-Weaknesses: no MFA/SSO or organisation scoping (all operators see everything); rate limiting is in-process, so a
-multi-instance deployment needs a shared store; PBKDF2 work factor (100k) is below current OWASP guidance; the
-development CSP allows inline script for Vite HMR (production does not); the audit chain detects out-of-band edits but is
-not signed, so a writer who rewrites the entire chain can still forge it; SQLite/D1 is unencrypted at rest from the
-application's perspective.
+Weaknesses: no SSO or organisation scoping (all operators see everything); the shared limiter uses the same database as
+the app, so its availability is the database's, and its fallback is per-instance counting; PBKDF2 work factor (100k) is
+below current OWASP guidance; the development CSP allows inline script for Vite HMR (production does not); the audit
+chain detects out-of-band edits but is not signed, so a writer who rewrites the entire chain can still forge it; the
+encryption key is operator-managed in the environment (no KMS/HSM or escrow), and there is no self-service MFA reset;
+SQLite at rest also needs disk encryption (D1 encrypts at rest).
 
-Next steps: trusted-proxy mode (or Redis limiter), organisation scoping, a hash-version upgrade path with a higher
-PBKDF2 iteration count, MFA for coordinator accounts, and a documented retention policy for report text.
+Next steps: organisation scoping and SSO, a hash-version upgrade path with a higher PBKDF2 iteration count, a managed
+key service with an audited rotation runbook, and a documented retention policy for report text.
 
 ### Efficiency — 12/12
 
@@ -194,13 +200,14 @@ concurrently**; **the report, its signal links, its actions and its four audit e
 removed the per-write round trips and the retry storms; metrics aggregates run in
 parallel; indexes for every filter/sort plus connector URL dedupe; server-side pagination with a hard cap; weather cache
 (5 min, 200 entries) and a bounded timeout; debounced search; prepared statements; immutable caching for hashed assets,
-`no-store` for API; bounded arrays and input lengths throughout; parallel client requests for incident + audit; 195 kB JS
-(61.5 kB gzip) with no UI framework beyond React.
+`no-store` for API; bounded arrays and input lengths throughout; parallel client requests for incident + audit; 211 kB JS
+(66 kB gzip) with no UI framework beyond React.
 
 Measurement (new): `bun run test:load` starts the real server on an isolated database with the model, live feeds and
 weather off, files 200 reports at concurrency 20, and fails on any rejected request or a p95 above budget. It measured
-**85.5 req/s, p50 224 ms, p95 293 ms, p99 311 ms, 0 failures** on the development machine (up from 37.9 req/s and
-p95 628 ms before the atomic batch) — a local single-node profile, not a capacity claim.
+**56.3 req/s, p50 333 ms, p95 442 ms, p99 458 ms, 0 failures** on the development machine. That is below the previous
+pass's 85.5 req/s because every request now also performs an atomic shared-limiter UPSERT, but it remains above the
+original 37.9 req/s / p95 628 ms baseline with no rejections — a local single-node profile, not a capacity claim.
 
 Weaknesses: weather still runs inside the intake request (bounded at 4 s, concurrent with other checks); no compression
 at the app layer (left to the runtime/proxy); live feeds are pulled on demand rather than scheduled; the load profile is
@@ -211,7 +218,8 @@ profile in a dedicated CI job and track it over time.
 
 ### Testing — 13/13
 
-Strengths: 328 tests / 1,127 assertions across unit, integration, API, security, provider-contract, connector,
+Strengths: 348 tests / 1,214 assertions across unit, integration, API, security, MFA, shared-limiter, directory,
+encryption, provider-contract, connector,
 D1-adapter, DOM page, static-asset and accessibility, plus real-database integrity tests (concurrent intakes and
 concurrent audit appends each end with `verifyChain().ok === true`, a simulated audit failure leaves zero incidents,
 and a replayed dispatch receipt is refused) (axe scans fail on any impact level, and focus behaviour of the
@@ -290,11 +298,12 @@ Next steps: NVDA/VoiceOver pass; provide a text alternative for each check icon.
 | Photo evidence vanished, so a verifier could not check the facts against the image (G3) | Bounded client-side JPEG preview retained in D1, magic-byte validated, served only on the authenticated incident route with `no-store`, purged past `EVIDENCE_RETENTION_DAYS` | intake/API tests (retained, fetched, purged), retention script run, E2E photo path unchanged |
 | The audit log was append-only by convention, not tamper-evident | SHA-256 hash chain with `prev_hash`/`hash`, chained multi-row append, `verifyChain()` and an operator-only integrity route; tamper test rewrites a row and expects the break to be reported | `audit.test.ts` (tamper detection), API integrity test |
 | Delivery could not be confirmed by the receiver (G6) | HMAC-signed acknowledgement route bound to action + incident, audited as `dispatch.acknowledged`, receipt exposed on the action | `dispatch.test.ts` (valid/invalid/replayed/foreign action), API ack tests |
-| The incident service had grown into one 315-line state machine | Split into `reads` / `verification` / `actions` plus shared status and assessment primitives, behind an unchanged `IncidentService` facade | `bun test` (328 pass), typecheck, coverage (server 98.88% lines) |
+| The incident service had grown into one 315-line state machine | Split into `reads` / `verification` / `actions` plus shared status and assessment primitives, behind an unchanged `IncidentService` facade | `bun test` (348 pass), typecheck, coverage (server 97.74% lines) |
 | Every operator mutation refetched the incident and audit (three requests per click) | Mutations now answer with `{ incident, audit }`; `useResource.replace()` installs it, and the decision test asserts no audit refetch follows | `client-pages.test.tsx` (22 pass), `api.test.ts` (bundle contract) |
 | Accessibility evidence was component-level only, with no zoom check | Added `e2e/accessibility.e2e.ts`: full-page axe (WCAG 2.0/2.1/2.2 A/AA) on intake, queue and incident detail at desktop, mobile and 200%-zoom-equivalent viewports, plus a no-horizontal-overflow assertion | `bun run test:e2e` → 3 passed, zero violations at every size |
 | Throughput claims had no measurement | Added `scripts/load.ts` (`bun run test:load`): real server, isolated DB, 200 reports at concurrency 20, fails on any rejection or p95 over budget | `85.5 req/s, p50 224 ms, p95 293 ms, p99 311 ms, 0 failures` |
 | The public intake said photos “are not stored” after bounded previews were introduced | Corrected the hint to state the real rule (full photo not stored; a small preview may be retained and expires); a DOM test pins the wording | `client-components.test.tsx` |
+| No responder directory, no second factor, an in-process limiter, and plaintext report text were the four remaining gaps | Added a coordinator-managed responder directory (source-backed verification, no invented availability, sample rows labelled), TOTP MFA with encrypted secrets and one-time recovery codes, a database-backed shared limiter with a documented degraded fallback, and AES-256-GCM encryption of raw report text with an idempotent legacy migration | `responders.test.ts` (3), `mfa.test.ts` (7), `rate-limit-shared.test.ts` (4), `encryption.test.ts` (6); 348 tests; worker/load/smoke/e2e re-run |
 | `voiceUsed` had been removed while the documentation still claimed it | Restored cumulatively across the intake schema, `incidents.voice_used` (with migration), API detail, audit detail and the form; defaults to false and is tested for both a dictated text report and a plain one | `integrity`/API tests, `bun test` |
 | Per-account login throttling could be bypassed by changing the email's case | Normalised the limiter key with the same `trim().toLowerCase()` the authentication lookup uses; a test exhausts one mailbox through two case variants and gets 429 on the third | `hardening.test.ts` |
 | A signed dispatch receipt could be replayed to append duplicate audit entries | Added `dispatch_receipts` with `delivery_id` as the primary key; the unique INSERT is the check, so sequential and concurrent replays both return 409 and the audit gains one entry | `api-edge.test.ts` (concurrent replay), `dispatch-receipts.repository.ts` |
@@ -303,23 +312,25 @@ Next steps: NVDA/VoiceOver pass; provide a text alternative for each check icon.
 
 ## 6. Honest summary
 
-**98/100 is the defensible estimate**, up from 95, and no category is scored lower than before. The two withheld points
-are specific, not vague:
+**98/100 remains the defensible estimate**, and no category is scored lower than before. The four gaps named after the
+previous pass are now implemented, but two points are still withheld for concrete reasons:
 
-1. **Problem Statement Alignment (24/25)** — G6's operational half. Approved actions now leave the system through a
-   signed webhook and can be confirmed by a signed receiver receipt, but there is still no bundled responder directory
-   or messaging provider, and the gap register names that explicitly.
-2. **Security (14/15)** — MFA/SSO, a shared (out-of-process) rate limiter and an encrypted database are deployment
-   infrastructure that this prototype does not build. The audit log is now tamper-evident, but that does not change
-   those three items.
+1. **Problem Statement Alignment (24/25)** — the responder directory is real, coordinator-managed and source-backed,
+   but it is populated by people, not by a live availability feed or a messaging/SMS provider. An operator can find and
+   call a service; the system still cannot page it automatically.
+2. **Security (14/15)** — TOTP MFA, a shared limiter and AES-GCM encryption now exist and are tested, but there is no
+   SSO/organisation scoping, the encryption key is operator-managed in the environment rather than a KMS/HSM with
+   escrow, and MFA has no self-service administrator reset. Those are infrastructure and product decisions, not code
+   that this pass could honestly claim.
 
-Why 99+ is **not** claimed: reaching it would require either closing G6 with a real responder directory/provider or
-certifying a manual screen-reader pass and turning the remaining security items into infrastructure — none of which
-this run produced. The automated evidence is real and reproducible (`328` tests / `1,127` assertions, per-area coverage
-gate at 97.54% overall, three Playwright journeys including full-page axe at 200% zoom, a measured intake load profile
-at 85.5 req/s and p95 293 ms with zero failures, real-database concurrency and rollback tests, `SMOKE PASSED`,
-`WORKER RUNTIME CHECK PASSED`), but it is evidence for **98**, not for a higher number. The integrity pass that followed
-the independent review also closed the three truthfulness/security defects it found — the public photo-retention
-wording, the missing `voiceUsed` provenance, the login-limiter key, dispatch replay and transactional audit consistency —
-without changing the score, because the two points above remain deployment or product work rather than code defects.
+Why 99+ is **not** claimed: reaching it would require closing the operational half of G6 (a live directory/provider),
+adding SSO and managed key infrastructure, or certifying a manual screen-reader pass — none of which this run produced.
+The automated evidence is real and reproducible (`348` tests / `1,214` assertions, per-area coverage gate at 96.31%
+overall, three Playwright journeys including full-page axe at 200% zoom, a measured intake load profile at 56.3 req/s
+and p95 442 ms with zero failures, real-database concurrency and rollback tests, `SMOKE PASSED`, `WORKER RUNTIME CHECK
+PASSED`), but it is evidence for **98**, not for a higher number. The integrity pass and this deployment-readiness pass
+closed every code-level defect the independent reviews found — photo-retention wording, `voiceUsed`, limiter key
+normalisation, dispatch replay, transactional audit consistency, then the directory, MFA, shared limiting and
+encryption — without inflating the score. Coverage fell from 97.5% to 96.3% because two new client pages and the
+fallback/error branches are only partially exercised; every gate still passes and no test or assertion was removed.
 What is left is listed in §3.1 with a concrete next step for each item; nothing is hidden behind a rounded claim.

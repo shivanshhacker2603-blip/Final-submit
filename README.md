@@ -60,7 +60,7 @@ Lifeline Bridge is a working prototype of that transducer, built as an operation
 | Optional signed dispatch webhook for approved actions (HMAC-SHA256, delivery audited) | **Working when configured** |
 | Operator accounts, server-side sessions, CSRF, origin guards, rate limits | **Working** |
 | Responsive accessible console (WCAG 2.2 AA automated scan in CI) | **Working** |
-| Automated tests: 328 across unit / integration / API / security / provider / connector / D1-adapter / DOM pages / accessibility / real-database integrity, plus 3 browser journeys and a workerd runtime check | **328 passing + E2E + worker check** |
+| Automated tests: 348 across unit / integration / API / security / MFA / shared rate limiting / responder directory / field encryption / provider / connector / D1-adapter / DOM pages / accessibility / real-database integrity, plus 3 browser journeys and a workerd runtime check | **348 passing + E2E + worker check** |
 | Lint + CI gate (audit, lint, typecheck, tests, build) | **Passing locally; workflow added** |
 | SMS, telephony, email or push notifications | **Not implemented** |
 | Multi-tenant organisations, custom roles, SSO | **Not implemented** |
@@ -174,6 +174,10 @@ All settings live in `.env` (documented in `.env.example`) and are validated at 
 | `LIVE_FEED_TIMEOUT_MS` | `6000` | Per-feed outbound timeout; a slow provider never blocks the console |
 | `DISPATCH_WEBHOOK_URL` | empty | Optional URL that receives approved actions as a signed JSON POST |
 | `DISPATCH_WEBHOOK_SECRET` | empty | HMAC key for `x-lifeline-signature`; required if the webhook URL is set |
+| `DATA_ENCRYPTION_KEY` | empty | 32-byte base64url/base64 or 64-hex AES-256-GCM key for report text and MFA secrets; also enables MFA enrolment |
+| `DATA_ENCRYPTION_KEY_PREVIOUS` | empty | Comma-separated decrypt-only keys used during a rotation window |
+| `MFA_ISSUER` | `Lifeline Bridge` | Label shown by authenticator apps |
+| `MFA_CHALLENGE_TTL_SECONDS` | `300` | Lifetime of a single-use second-factor challenge (60–900) |
 | `SESSION_TTL_HOURS` | `12` | Session lifetime |
 | `COOKIE_SECURE` | `false` (true in production) | Force `Secure` cookies |
 | `ALLOWED_ORIGINS` | empty | Extra origins allowed for mutations |
@@ -187,7 +191,7 @@ All settings live in `.env` (documented in `.env.example`) and are validated at 
 bun run format:check  # Prettier, enforced in CI
 bun run lint          # ESLint (type-aware, React hooks, jsx-a11y), zero warnings allowed
 bun run typecheck     # strict TypeScript, no emit, covers client + server + tests
-bun test              # 328 tests: unit, integration, API, security, integrity, provider, connector, D1 adapter, pages, accessibility
+bun test              # 348 tests: unit, integration, API, security, MFA, shared limiter, directory, encryption, provider, connector, D1 adapter, pages, accessibility
 bun run test:coverage # tests + coverage gate: 98.1% lines / 95.2% functions, floors per area
 bun run test:smoke    # end-to-end against a running server (see scripts/smoke.ts)
 bun run test:e2e      # Playwright: public intake → queue → detail → approved action
@@ -219,7 +223,7 @@ src/server/
   http/              security headers, origin/CSRF/rate limits, validation helpers
   routes/            auth, incidents, signals
 client/              React console: pages, components, API client, hash router, CSS tokens
-tests/               328 automated tests + shared harness
+tests/               348 automated tests + shared harness
 e2e/                 one Playwright journey (isolated database, offline extraction)
 scripts/             dev runner, seeder, smoke test, worker runtime check
 eslint.config.js     lint rules (type-aware + hooks + accessibility)

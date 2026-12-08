@@ -18,6 +18,41 @@ curl -c cookies.txt -s -X POST http://127.0.0.1:8787/api/auth/login \
   -d '{"email":"coordinator@lifeline.local","password":"…"}'
 ```
 
+### Two-factor authentication
+
+With MFA enabled, `POST /api/auth/login` returns `200 { "mfaRequired": true, "challengeToken": "…", "expiresInSeconds": 300 }`
+and **no** session cookie. Complete it with:
+
+```bash
+curl -c cookies.txt -s -X POST http://127.0.0.1:8787/api/auth/mfa/verify \
+  -H 'content-type: application/json' \
+  -d '{"challengeToken":"…","code":"123456"}'
+```
+
+The response is the normal `{ user, csrfToken }` plus the session cookie. A recovery code (`XXXX-XXXX-XXXX-XXXX`) is
+accepted in the same field, once. Wrong, expired, replayed or locked challenges return `401 mfa_invalid_code`.
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/api/auth/mfa` | session | `{ available, enabled, pending, recoveryCodesRemaining }` |
+| `POST` | `/api/auth/mfa/enroll` | session + CSRF | `{ password }` → `{ secret, otpauthUri }` (secret shown once) |
+| `POST` | `/api/auth/mfa/confirm` | session + CSRF | `{ code }` → `{ enabled, recoveryCodes }` (codes shown once) |
+| `POST` | `/api/auth/mfa/disable` | session + CSRF | `{ password, code }` |
+
+Without `DATA_ENCRYPTION_KEY`, `/api/auth/mfa` reports `available: false` and enrolment returns `503 mfa_unavailable`.
+
+## Responder directory
+
+Operator-readable, coordinator-writable. A verified entry requires `verificationSourceUrl`; availability other than
+`unknown` requires `availabilitySource`. Seed rows use `verification_status = 'sample'` and cannot be promoted to
+verified. Duplicates (case-insensitive name + region) return `409 duplicate_responder`.
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/api/responders?q=&category=&region=&verification=&limit=` | session | Search/filter |
+| `POST` | `/api/responders` | coordinator + CSRF | Create; audited as `responder.created` |
+| `PATCH` | `/api/responders/:id` | coordinator + CSRF | Update; audited as `responder.updated` |
+
 ## Error envelope
 
 ```json
