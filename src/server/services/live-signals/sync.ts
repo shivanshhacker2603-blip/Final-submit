@@ -58,6 +58,8 @@ export async function syncLiveSignals(
         observedAt: draft.observedAt,
         sourceName: draft.sourceName,
         sourceUrl: draft.sourceUrl,
+        // The only place a signal becomes independent evidence.
+        origin: 'connector',
       },
       at,
     );

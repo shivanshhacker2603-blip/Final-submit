@@ -64,6 +64,7 @@ function makeSummary(overrides: Partial<IncidentSummary> = {}): IncidentSummary 
     redactedText: 'Three children trapped near Adyar bridge.',
     actions: [],
     signalLinks: [],
+    photoEvidence: null,
     ...overrides,
   };
 }
@@ -435,8 +436,31 @@ function incidentServer(options: { approveStatus?: number; detail?: IncidentDeta
       if (options.approveStatus && options.approveStatus >= 400) {
         return json({ error: { message: 'Action could not be saved', code: 'conflict' } }, options.approveStatus);
       }
-      approved = true;
-      return json({ action: makeAction({ status: 'approved', decidedBy: 'Coordinator' }) });
+      const body = rawBody
+        ? (JSON.parse(rawBody) as { decision: 'approved' | 'blocked'; note?: string })
+        : { decision: 'approved' as const };
+      approved = body.decision === 'approved';
+      const action = makeAction({
+        status: approved ? 'approved' : 'blocked',
+        decidedBy: 'Coordinator',
+        decisionNote: body.note ?? null,
+      });
+      const detail = options.detail ?? makeDetail();
+      // The server answers a mutation with the new incident and audit trail, so
+      // the page never has to refetch them.
+      return json({
+        action,
+        incident: { ...detail, status: approved ? 'dispatched' : detail.status, actions: [action] },
+        audit: [
+          makeAudit({
+            id: 'audit-2',
+            event: approved ? 'action.approved' : 'action.blocked',
+            actor: 'Coordinator',
+            detail: { action: 'Dispatch a rescue boat' },
+          }),
+          makeAudit(),
+        ],
+      });
     }
     if (url.includes('/audit')) {
       const entries = [makeAudit()];
@@ -580,7 +604,9 @@ describe('IncidentPage', () => {
     const text = container.textContent ?? '';
     expect(text).toContain('Action approved.');
     expect(text).toContain('action.approved');
-    // The refreshed incident no longer offers approval for the decided action.
+    // The mutation response carried the new state: no audit refetch followed.
+    expect(server.calls.filter((call) => call.url.includes('/audit')).length).toBe(1);
+    // The updated incident no longer offers approval for the decided action.
     expect(container.textContent).not.toContain('Approve action');
     unmount();
   });
@@ -657,7 +683,13 @@ describe('IncidentPage', () => {
     expect(busy.disabled).toBe(false);
 
     await act(async () => {
-      release?.(json({ action: makeAction({ status: 'approved' }) }));
+      release?.(
+        json({
+          action: makeAction({ status: 'approved' }),
+          incident: makeDetail(),
+          audit: [makeAudit()],
+        }),
+      );
       await tick();
       await tick();
     });

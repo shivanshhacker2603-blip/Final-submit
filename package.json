@@ -26,7 +26,9 @@
     "test:e2e": "playwright test",
     "e2e:serve": "bun run scripts/e2e-server.ts",
     "test:worker": "bun run build && bun run build:worker && bun run scripts/worker-check.ts",
-    "seed": "bun run scripts/seed.ts"
+    "test:load": "bun run scripts/load.ts",
+    "seed": "bun run scripts/seed.ts",
+    "evidence:purge": "bun run scripts/evidence-retention.ts"
   },
   "dependencies": {
     "hono": "^4.6.14",

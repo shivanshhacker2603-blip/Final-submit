@@ -42,11 +42,20 @@ function buildReceipt(incident: Awaited<ReturnType<typeof intakeReport>>): Intak
       timeframe: action.timeframe,
     })),
     duplicateSuspected: incident.checks.some((check) => check.id === 'duplicate_scan' && check.outcome === 'warn'),
+    photoRetained: incident.photoEvidence !== null,
   };
 }
 
 export function createIncidentRoutes(deps: IncidentRouteDeps): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
+
+  // Every operator mutation answers with the fresh detail and audit trail. The
+  // client installs this bundle instead of issuing two follow-up reads, so one
+  // decision is one round trip instead of three.
+  const bundleFor = async (id: string) => {
+    const [incident, audit] = await Promise.all([deps.incidents.getIncident(id), deps.incidents.auditTrail(id, 100)]);
+    return { incident, audit };
+  };
 
   // Public intake: the citizen-facing half of the bridge. Rate limited and
   // size limited, but deliberately not behind a login (people in danger do not
@@ -74,20 +83,40 @@ export function createIncidentRoutes(deps: IncidentRouteDeps): Hono<AppEnv> {
   router.patch('/:id', ...operatorMutation(deps.config.rateLimits.mutation), async (c) => {
     const { id } = c.req.param();
     const body = parseWith(statusUpdateSchema, await readJson(c));
-    return c.json({ incident: await deps.incidents.updateStatus(id, body.status, c.get('user').email) });
+    await deps.incidents.updateStatus(id, body.status, c.get('user').email);
+    return c.json(await bundleFor(id));
   });
 
   router.post('/:id/verify', ...operatorMutation(deps.config.rateLimits.mutation), async (c) => {
     const { id } = c.req.param();
     const body = parseWith(verifySchema, await readJson(c));
-    return c.json({
-      incident: await deps.incidents.markVerified(id, body.verified, body.note, c.get('user').email),
-    });
+    await deps.incidents.markVerified(id, body.verified, body.note, c.get('user').email);
+    return c.json(await bundleFor(id));
   });
 
   router.post('/:id/reanalyse', ...operatorMutation(deps.config.rateLimits.mutation), async (c) => {
     const { id } = c.req.param();
-    return c.json({ incident: await deps.incidents.reanalyse(id, c.get('user').email) });
+    await deps.incidents.reanalyse(id, c.get('user').email);
+    return c.json(await bundleFor(id));
+  });
+
+  // Retained evidence is incident-scoped and authenticated: a public receipt
+  // never exposes it, and neither does an unauthenticated guess at the id.
+  router.get('/:id/evidence/photo', requireAuth(), async (c) => {
+    const { id } = c.req.param();
+    const evidence = await deps.incidents.photoEvidence(id);
+    if (!evidence) {
+      return c.json({ error: { code: 'not_found', message: 'No evidence photo was retained' } }, 404);
+    }
+    return new Response(evidence.bytes as unknown as BodyInit, {
+      status: 200,
+      headers: {
+        'content-type': evidence.mimeType,
+        'content-disposition': 'inline',
+        'cache-control': 'private, no-store',
+        'x-content-type-options': 'nosniff',
+      },
+    });
   });
 
   router.get('/:id/audit', requireAuth(), async (c) => {
@@ -99,14 +128,14 @@ export function createIncidentRoutes(deps: IncidentRouteDeps): Hono<AppEnv> {
   router.post('/:id/actions/:actionId/decision', ...operatorMutation(deps.config.rateLimits.mutation), async (c) => {
     const { id, actionId } = c.req.param();
     const body = parseWith(actionDecisionSchema, await readJson(c));
-    return c.json({
-      action: await deps.incidents.decideAction(id, actionId, body.decision, body.note, c.get('user').email),
-    });
+    const action = await deps.incidents.decideAction(id, actionId, body.decision, body.note, c.get('user').email);
+    return c.json({ action, ...(await bundleFor(id)) });
   });
 
   router.post('/:id/actions/:actionId/complete', ...operatorMutation(deps.config.rateLimits.mutation), async (c) => {
     const { id, actionId } = c.req.param();
-    return c.json({ action: await deps.incidents.completeAction(id, actionId, c.get('user').email) });
+    const action = await deps.incidents.completeAction(id, actionId, c.get('user').email);
+    return c.json({ action, ...(await bundleFor(id)) });
   });
 
   return router;

@@ -18,6 +18,7 @@ export interface ServiceContainer {
   incidents: IncidentService;
   intake: IntakeDeps;
   signals: SignalRepository;
+  actions: ActionRepository;
   audit: AuditRepository;
   geminiConfigured: boolean;
   now: () => Date;
@@ -94,6 +95,7 @@ export function createContainer(options: ContainerOptions): ServiceContainer {
     incidents,
     intake,
     signals: signalsRepo,
+    actions: actionsRepo,
     audit: auditRepo,
     geminiConfigured: gemini !== null,
     now,

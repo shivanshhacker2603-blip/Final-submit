@@ -9,6 +9,7 @@
  */
 export * from './auth';
 export * from './common';
+export * from './dispatch';
 export * from './extraction';
 export * from './incidents';
 export * from './intake';

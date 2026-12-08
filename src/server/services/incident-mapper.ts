@@ -6,6 +6,7 @@ import type {
   Extraction,
   IncidentDetail,
   IncidentSummary,
+  PhotoEvidence,
   PriorityFactor,
   SignalLink,
 } from '../../shared/schemas';
@@ -44,9 +45,14 @@ export function toIncidentSummary(
     sourceType: row.source_type,
     language: row.language,
     redactedText: row.redacted_text,
+    photoEvidence: toPhotoEvidence(row),
     actions,
     signalLinks,
   };
+}
+
+function toPhotoEvidence(row: IncidentRow): PhotoEvidence | null {
+  return row.photo_thumb && row.photo_thumb_mime ? { mimeType: row.photo_thumb_mime } : null;
 }
 
 export function toIncidentDetail(row: IncidentRow, actions: ActionRecord[], signalLinks: SignalLink[]): IncidentDetail {

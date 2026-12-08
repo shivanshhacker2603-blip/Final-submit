@@ -10,6 +10,11 @@ import { LIMITS } from '../../src/shared/constants';
  * browser resources that are easy to leak.
  */
 
+export interface PhotoThumbnail {
+  mimeType: string;
+  dataBase64: string;
+}
+
 export interface PhotoAttachment {
   /** Object URL shown in the `<img>` preview (never sent to the server). */
   dataUrl: string;
@@ -17,6 +22,8 @@ export interface PhotoAttachment {
   base64: string;
   mimeType: string;
   name: string;
+  /** Bounded preview retained server-side for human verification. */
+  thumbnail: PhotoThumbnail | null;
 }
 
 export interface PhotoAttachmentController {
@@ -39,6 +46,38 @@ function revokeUrl(ref: MutableRefObject<string | null>): void {
 
 function isAllowedType(mimeType: string): boolean {
   return LIMITS.allowedPhotoTypes.includes(mimeType as (typeof LIMITS.allowedPhotoTypes)[number]);
+}
+
+const THUMBNAIL_MAX_EDGE = 480;
+
+/**
+ * Downscales the selected image in the browser. It is best-effort: a browser
+ * without canvas support simply sends no preview, and the report is unaffected.
+ */
+async function createThumbnail(dataUrl: string): Promise<PhotoThumbnail | null> {
+  if (typeof document === 'undefined') return null;
+  try {
+    const image = new Image();
+    image.src = dataUrl;
+    await image.decode();
+    const width = image.naturalWidth || image.width;
+    const height = image.naturalHeight || image.height;
+    if (width === 0 || height === 0) return null;
+
+    const scale = Math.min(1, THUMBNAIL_MAX_EDGE / Math.max(width, height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+    const jpeg = canvas.toDataURL('image/jpeg', 0.6);
+    const base64 = jpeg.slice(jpeg.indexOf(',') + 1);
+    return base64.length >= 64 ? { mimeType: 'image/jpeg', dataBase64: base64 } : null;
+  } catch {
+    return null;
+  }
 }
 
 export function usePhotoAttachment(): PhotoAttachmentController {
@@ -82,7 +121,12 @@ export function usePhotoAttachment(): PhotoAttachmentController {
       revokeUrl(objectUrlRef);
       const dataUrl = URL.createObjectURL(file);
       objectUrlRef.current = dataUrl;
-      setPhoto({ dataUrl, base64, mimeType: file.type, name: file.name });
+      setPhoto({ dataUrl, base64, mimeType: file.type, name: file.name, thumbnail: null });
+      void createThumbnail(result).then((thumbnail) => {
+        if (thumbnail && mountedRef.current) {
+          setPhoto((current) => (current && current.dataUrl === dataUrl ? { ...current, thumbnail } : current));
+        }
+      });
     };
     reader.onerror = () => {
       if (mountedRef.current) setError('That image could not be read.');

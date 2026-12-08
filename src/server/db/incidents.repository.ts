@@ -40,6 +40,9 @@ export interface IncidentRow {
   language: string;
   raw_text: string;
   redacted_text: string;
+  photo_thumb: string | null;
+  photo_thumb_mime: string | null;
+  photo_retained_at: string | null;
 }
 
 export interface NewIncidentRow {
@@ -72,6 +75,10 @@ export interface NewIncidentRow {
   language: string;
   rawText: string;
   redactedText: string;
+  /** Bounded preview retained for verification; the full photo is not stored. */
+  photoThumb?: string | null;
+  photoThumbMime?: string | null;
+  photoRetainedAt?: string | null;
 }
 
 export interface IncidentListFilter {
@@ -87,7 +94,8 @@ const COLUMNS = `
   id, created_at, updated_at, status, category, severity, title, summary, location_text, region,
   latitude, longitude, people_affected, life_threat, vulnerable_groups, needs, hazards, missing_info,
   priority_score, priority_band, priority_factors, verification_status, confidence, checks,
-  engine, engine_note, source_type, language, raw_text, redacted_text
+  engine, engine_note, source_type, language, raw_text, redacted_text,
+  photo_thumb, photo_thumb_mime, photo_retained_at
 `;
 
 function escapeLike(term: string): string {
@@ -104,12 +112,13 @@ export class IncidentRepository {
            id, created_at, updated_at, status, category, severity, title, summary, location_text, region,
            latitude, longitude, people_affected, life_threat, vulnerable_groups, needs, hazards, missing_info,
            priority_score, priority_band, priority_factors, verification_status, confidence, checks,
-           engine, engine_note, source_type, language, raw_text, redacted_text
+           engine, engine_note, source_type, language, raw_text, redacted_text,
+           photo_thumb, photo_thumb_mime, photo_retained_at
          ) VALUES (
            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
            ?, ?, ?, ?, ?, ?, ?, ?,
            ?, ?, ?, ?, ?, ?,
-           ?, ?, ?, ?, ?, ?
+           ?, ?, ?, ?, ?, ?, ?, ?, ?
          )`,
       )
       // D1 supports only ordered (? / ?NNN) parameters, so bind positionally.
@@ -144,6 +153,9 @@ export class IncidentRepository {
         input.language,
         input.rawText,
         input.redactedText,
+        input.photoThumb ?? null,
+        input.photoThumbMime ?? null,
+        input.photoRetainedAt ?? null,
       );
   }
 
@@ -235,6 +247,21 @@ export class IncidentRepository {
         updatedAt,
         id,
       );
+  }
+
+  /**
+   * Retention enforcement: removes retained evidence older than the cutoff while
+   * leaving the incident and its audit trail intact.
+   */
+  async purgePhotoEvidenceBefore(cutoffIso: string): Promise<number> {
+    const result = await this.db
+      .query(
+        `UPDATE incidents
+            SET photo_thumb = NULL, photo_thumb_mime = NULL, photo_retained_at = NULL
+          WHERE photo_thumb IS NOT NULL AND photo_retained_at < ?`,
+      )
+      .run(cutoffIso);
+    return result.changes;
   }
 
   async findRecentByCategory(category: Category, sinceIso: string): Promise<IncidentRow[]> {

@@ -18,6 +18,7 @@ export const AUDIT_EVENTS = {
   actionCompleted: 'action.completed',
   dispatchSent: 'dispatch.sent',
   dispatchFailed: 'dispatch.failed',
+  dispatchAcknowledged: 'dispatch.acknowledged',
   signalRecorded: 'signal.recorded',
   signalsLiveSync: 'signals.live_sync',
 } as const;

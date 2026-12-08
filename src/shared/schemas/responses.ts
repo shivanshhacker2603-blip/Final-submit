@@ -7,6 +7,7 @@ import type {
   INCIDENT_STATUSES,
   SEVERITIES,
   SIGNAL_KINDS,
+  SIGNAL_ORIGINS,
   SignalRelation,
   VERIFICATION_STATUSES,
 } from '../constants';
@@ -38,6 +39,12 @@ export interface IntakeReceipt {
   locationText: string;
   actions: { title: string; ownerRole: string; timeframe: string }[];
   duplicateSuspected: boolean;
+  /** True when a bounded thumbnail was retained for operator verification. */
+  photoRetained: boolean;
+}
+
+export interface PhotoEvidence {
+  mimeType: string;
 }
 
 export interface AssessmentCheck {
@@ -76,6 +83,8 @@ export interface IncidentSummary {
   sourceType: (typeof INTAKE_SOURCES)[number];
   language: string;
   redactedText: string;
+  /** Metadata only; the bytes are served from an authenticated endpoint. */
+  photoEvidence: PhotoEvidence | null;
   actions: ActionRecord[];
   signalLinks: SignalLink[];
 }
@@ -109,6 +118,8 @@ export interface ActionRecord {
 export interface SignalRecord {
   id: string;
   kind: (typeof SIGNAL_KINDS)[number];
+  /** `connector` signals are machine-ingested and count as independent evidence. */
+  origin: (typeof SIGNAL_ORIGINS)[number];
   headline: string;
   body: string;
   area: string;
@@ -177,6 +188,17 @@ export interface MetricsResponse {
   verifiedShare: number;
   activeSignals: number;
   engine: { geminiConfigured: boolean; weatherEnabled: boolean };
+}
+
+/** The one error envelope both the server and the client rely on. */
+export interface AuditIntegrityReport {
+  ok: boolean;
+  /** Chained entries whose hash was recomputed. */
+  checked: number;
+  /** Entries written before hash chaining existed; they cannot be verified. */
+  legacy: number;
+  /** First entry whose recomputed hash does not match, when `ok` is false. */
+  brokenAt: string | null;
 }
 
 /** The one error envelope both the server and the client rely on. */

@@ -19,6 +19,14 @@ export interface ReportDraft {
   sourceType: IntakeSource;
   language: string;
   photo?: { mimeType: string; dataBase64: string };
+  /** Bounded preview retained for verifier review; optional. */
+  photoThumbnail?: { mimeType: string; dataBase64: string };
+}
+
+/** The detail page's state: the incident plus its audit trail, updated by mutations. */
+export interface IncidentBundle {
+  incident: IncidentDetail;
+  audit: AuditEntry[];
 }
 
 /** Typed, CSRF-aware client for the console API. */
@@ -109,30 +117,32 @@ export const api = {
     apiRequest<IncidentPage>(`/incidents?${params.toString()}`, signal ? { signal } : {}),
   getIncident: (id: string, signal?: AbortSignal) =>
     apiRequest<{ incident: IncidentDetail }>(`/incidents/${encodeURIComponent(id)}`, signal ? { signal } : {}),
+  // Mutation responses carry the new incident *and* its audit trail, so the
+  // page installs them instead of issuing two follow-up reads.
   updateStatus: (id: string, status: IncidentStatus) =>
-    apiRequest<{ incident: IncidentDetail }>(`/incidents/${encodeURIComponent(id)}`, {
+    apiRequest<IncidentBundle>(`/incidents/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: { status },
     }),
   verify: (id: string, verified: boolean, note: string) =>
-    apiRequest<{ incident: IncidentDetail }>(`/incidents/${encodeURIComponent(id)}/verify`, {
+    apiRequest<IncidentBundle>(`/incidents/${encodeURIComponent(id)}/verify`, {
       method: 'POST',
       body: { verified, note },
     }),
   reanalyse: (id: string) =>
-    apiRequest<{ incident: IncidentDetail }>(`/incidents/${encodeURIComponent(id)}/reanalyse`, { method: 'POST' }),
+    apiRequest<IncidentBundle>(`/incidents/${encodeURIComponent(id)}/reanalyse`, { method: 'POST' }),
   audit: (id: string, signal?: AbortSignal) =>
     apiRequest<{ items: AuditEntry[] }>(
       `/incidents/${encodeURIComponent(id)}/audit?limit=100`,
       signal ? { signal } : {},
     ),
   decideAction: (incidentId: string, actionId: string, decision: 'approved' | 'blocked', note: string) =>
-    apiRequest<{ action: ActionRecord }>(
+    apiRequest<{ action: ActionRecord } & IncidentBundle>(
       `/incidents/${encodeURIComponent(incidentId)}/actions/${encodeURIComponent(actionId)}/decision`,
       { method: 'POST', body: { decision, note } },
     ),
   completeAction: (incidentId: string, actionId: string) =>
-    apiRequest<{ action: ActionRecord }>(
+    apiRequest<{ action: ActionRecord } & IncidentBundle>(
       `/incidents/${encodeURIComponent(incidentId)}/actions/${encodeURIComponent(actionId)}/complete`,
       { method: 'POST' },
     ),

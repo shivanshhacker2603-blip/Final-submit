@@ -36,6 +36,7 @@ export function IntakePage({ signedIn }: { signedIn: boolean }): ReactElement {
         sourceType: photo ? 'photo' : dictation.used ? 'voice' : 'text',
         language: 'en',
         ...(photo ? { photo: { mimeType: photo.mimeType, dataBase64: photo.base64 } } : {}),
+        ...(photo?.thumbnail ? { photoThumbnail: photo.thumbnail } : {}),
       };
 
       const result = await api.submitReport(payload);

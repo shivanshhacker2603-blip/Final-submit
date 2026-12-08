@@ -37,6 +37,14 @@ export type CheckOutcome = (typeof CHECK_OUTCOMES)[number];
 export const SIGNAL_KINDS = ['weather', 'traffic', 'news', 'field'] as const;
 export type SignalKind = (typeof SIGNAL_KINDS)[number];
 
+/**
+ * Where a signal came from. Verification may only treat a machine-ingested
+ * connector signal as independent evidence: an operator who types both the
+ * report and its "corroboration" would otherwise confirm themselves.
+ */
+export const SIGNAL_ORIGINS = ['connector', 'operator'] as const;
+export type SignalOrigin = (typeof SIGNAL_ORIGINS)[number];
+
 /** How a stored signal relates to an incident. */
 export const SIGNAL_RELATIONS = ['corroborates', 'conflicts', 'context'] as const;
 export type SignalRelation = (typeof SIGNAL_RELATIONS)[number];
@@ -97,6 +105,12 @@ export const LIMITS = {
   maxReportTextLength: 4000,
   maxPhotoBytes: 4 * 1024 * 1024,
   maxPhotoBase64Length: Math.ceil((4 * 1024 * 1024 * 4) / 3) + 8,
+  /**
+   * A bounded thumbnail is retained so a human verifier can see the evidence;
+   * the full-resolution upload is still never stored.
+   */
+  maxPhotoThumbnailBytes: 180 * 1024,
+  maxPhotoThumbnailBase64Length: Math.ceil((180 * 1024 * 4) / 3) + 8,
   allowedPhotoTypes: ['image/jpeg', 'image/png', 'image/webp'] as const,
   maxPublishedItems: 50,
   maxSummaryLength: 600,

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { IncidentDetail, IncidentPage, IntakeReceipt, MetricsResponse, SignalRecord } from '../src/shared/schemas';
-import { signPayload } from '../src/server/services/dispatch';
+import { IncidentRepository } from '../src/server/db/incidents.repository';
+import { SignalRepository } from '../src/server/db/signals.repository';
+import { SIGNATURE_HEADER, signPayload } from '../src/server/services/dispatch';
 import { createHarness, json, request, signIn, type Harness, type HarnessOptions } from './helpers';
 
 /**
@@ -307,7 +309,23 @@ describe('verification and re-analysis', () => {
     const id = created.body.receipt.id;
     expect(created.body.receipt.verificationStatus).toBe('unverified');
 
-    expect((await createSignal(context, session)).status).toBe(201);
+    // Re-analysis picks up external evidence; an operator entry is context only.
+    await new SignalRepository(context.db).create(
+      {
+        id: crypto.randomUUID(),
+        kind: 'weather',
+        headline: 'Heavy rain continues over Chennai',
+        body: 'Extremely heavy rainfall across the district.',
+        area: 'Chennai Tamil Nadu',
+        category: 'flood',
+        severity: 'critical',
+        observedAt: '2026-06-01T08:30:00.000Z',
+        sourceName: 'Regional Meteorological Centre',
+        sourceUrl: null,
+        origin: 'connector',
+      },
+      '2026-06-01T08:30:00.000Z',
+    );
 
     const response = await request(context, `/api/incidents/${id}/reanalyse`, {
       method: 'POST',
@@ -618,6 +636,86 @@ describe('duplicate detection', () => {
   });
 });
 
+describe('dispatch receipts', () => {
+  const SECRET = 'dispatch-secret-0123456789';
+  const DISPATCH_CONFIG = {
+    dispatchWebhookUrl: 'https://responder.example.org/dispatch',
+    dispatchWebhookSecret: SECRET,
+  };
+
+  async function firstActionId(context: Harness['context'], incidentId: string): Promise<string> {
+    const action = await context.db
+      .query<{ id: string }>('SELECT id FROM actions WHERE incident_id = ? LIMIT 1')
+      .get(incidentId);
+    if (!action) throw new Error('No proposed action to acknowledge');
+    return action.id;
+  }
+
+  test('a signed acknowledgement is recorded against the action', async () => {
+    const { context } = await harness(DISPATCH_CONFIG);
+    const session = await signIn(context);
+    const created = await submit(context);
+    const incidentId = created.body.receipt.id;
+    const body = JSON.stringify({
+      deliveryId: 'delivery-0001',
+      incidentId,
+      actionId: await firstActionId(context, incidentId),
+      status: 'received',
+      note: 'Crew acknowledged.',
+    });
+
+    const accepted = await request(context, '/api/dispatch/ack', {
+      method: 'POST',
+      rawBody: body,
+      headers: { [SIGNATURE_HEADER]: await signPayload(SECRET, body) },
+    });
+    expect(accepted.status).toBe(200);
+
+    const audit = await json<{ items: { event: string; detail: Record<string, unknown> }[] }>(
+      await request(context, `/api/incidents/${incidentId}/audit`, { cookie: session.cookie }),
+    );
+    const acknowledgement = audit.items.find((entry) => entry.event === 'dispatch.acknowledged');
+    expect(acknowledgement?.detail.deliveryId).toBe('delivery-0001');
+  });
+
+  test('unsigned, mis-signed and unknown-action receipts are refused', async () => {
+    const { context } = await harness(DISPATCH_CONFIG);
+    const created = await submit(context);
+    const incidentId = created.body.receipt.id;
+    const actionId = await firstActionId(context, incidentId);
+    const body = JSON.stringify({ deliveryId: 'delivery-0002', incidentId, actionId, status: 'received' });
+
+    const unsigned = await request(context, '/api/dispatch/ack', { method: 'POST', rawBody: body });
+    expect(unsigned.status).toBe(403);
+
+    const misSigned = await request(context, '/api/dispatch/ack', {
+      method: 'POST',
+      rawBody: body,
+      headers: { [SIGNATURE_HEADER]: await signPayload('another-secret-987654321', body) },
+    });
+    expect(misSigned.status).toBe(403);
+
+    const foreignBody = JSON.stringify({
+      deliveryId: 'delivery-0003',
+      incidentId,
+      actionId: 'not-an-action',
+      status: 'received',
+    });
+    const foreign = await request(context, '/api/dispatch/ack', {
+      method: 'POST',
+      rawBody: foreignBody,
+      headers: { [SIGNATURE_HEADER]: await signPayload(SECRET, foreignBody) },
+    });
+    expect(foreign.status).toBe(404);
+  });
+
+  test('is unavailable when dispatch is not configured', async () => {
+    const { context } = await harness();
+    const response = await request(context, '/api/dispatch/ack', { method: 'POST', rawBody: '{}' });
+    expect(response.status).toBe(404);
+  });
+});
+
 describe('photo intake', () => {
   test('accepts a genuine PNG and produces an honest placeholder report', async () => {
     const { context } = await harness();
@@ -636,6 +734,83 @@ describe('photo intake', () => {
     expect(receipt.locationText).toBe('Location not specified');
     expect(receipt.summary.toLowerCase()).toContain('photo');
     expect(receipt.actions.length).toBeGreaterThan(0);
+  });
+
+  test('retains a bounded preview and serves it only to signed-in operators', async () => {
+    const { context } = await harness();
+    const session = await signIn(context);
+    const created = await request(context, '/api/incidents', {
+      body: {
+        text: '',
+        sourceType: 'photo',
+        language: 'en',
+        photo: { mimeType: 'image/png', dataBase64: pngBase64() },
+        photoThumbnail: { mimeType: 'image/png', dataBase64: pngBase64() },
+      },
+    });
+    expect(created.status).toBe(201);
+    const receipt = (await json<{ receipt: IntakeReceipt }>(created)).receipt;
+    expect(receipt.photoRetained).toBe(true);
+
+    const anonymous = await request(context, `/api/incidents/${receipt.id}/evidence/photo`);
+    expect(anonymous.status).toBe(401);
+
+    const served = await request(context, `/api/incidents/${receipt.id}/evidence/photo`, { cookie: session.cookie });
+    expect(served.status).toBe(200);
+    expect(served.headers.get('content-type')).toBe('image/png');
+    expect(served.headers.get('cache-control')).toContain('no-store');
+    expect((await served.arrayBuffer()).byteLength).toBeGreaterThan(0);
+
+    const detail = await request(context, `/api/incidents/${receipt.id}`, { cookie: session.cookie });
+    const incident = (await json<{ incident: IncidentDetail }>(detail)).incident;
+    expect(incident.photoEvidence).toEqual({ mimeType: 'image/png' });
+  });
+
+  test('a retained preview must be a real image of the declared type', async () => {
+    const { context } = await harness();
+    const response = await request(context, '/api/incidents', {
+      body: {
+        text: '',
+        sourceType: 'photo',
+        language: 'en',
+        photo: { mimeType: 'image/png', dataBase64: pngBase64() },
+        photoThumbnail: { mimeType: 'image/jpeg', dataBase64: pngBase64() },
+      },
+    });
+    expect(response.status).toBe(422);
+    expect((await json<{ error: { code: string } }>(response)).error.code).toBe('invalid_photo');
+  });
+
+  test('a preview without a photo is rejected, and the retention purge removes stored evidence', async () => {
+    const { context } = await harness();
+    const session = await signIn(context);
+
+    const invalid = await request(context, '/api/incidents', {
+      body: {
+        text: 'Water is rising near the bridge in Chennai.',
+        sourceType: 'text',
+        language: 'en',
+        photoThumbnail: { mimeType: 'image/png', dataBase64: pngBase64() },
+      },
+    });
+    expect(invalid.status).toBe(422);
+
+    const created = await request(context, '/api/incidents', {
+      body: {
+        text: '',
+        sourceType: 'photo',
+        language: 'en',
+        photo: { mimeType: 'image/png', dataBase64: pngBase64() },
+        photoThumbnail: { mimeType: 'image/png', dataBase64: pngBase64() },
+      },
+    });
+    const receipt = (await json<{ receipt: IntakeReceipt }>(created)).receipt;
+
+    const purged = await new IncidentRepository(context.db).purgePhotoEvidenceBefore('2999-01-01T00:00:00.000Z');
+    expect(purged).toBeGreaterThanOrEqual(1);
+
+    const after = await request(context, `/api/incidents/${receipt.id}/evidence/photo`, { cookie: session.cookie });
+    expect(after.status).toBe(404);
   });
 
   test('accepts a genuine WebP only when the WEBP marker is present', async () => {

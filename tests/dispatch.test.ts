@@ -10,6 +10,7 @@ import {
 
 const PAYLOAD: DispatchPayload = {
   event: 'action.approved',
+  deliveryId: 'delivery-1',
   sentAt: '2026-06-01T09:00:00.000Z',
   approvedBy: 'coordinator@example.org',
   incident: {

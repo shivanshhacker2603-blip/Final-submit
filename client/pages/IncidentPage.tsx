@@ -34,15 +34,14 @@ export function IncidentPage({ id }: { id: string }): ReactElement {
   const busy = mutation.busy;
   const error = mutation.error || bundle.error;
 
-  // Every mutation is persisted by the server; the page must reload the bundle,
-  // or the card keeps showing "Proposed" after a successful approval.
-  const reload = (): void => bundle.reload();
+  // Every mutation answers with the new bundle, so the page installs it instead
+  // of refetching the incident and its audit trail (three requests become one).
+  const apply = (next: IncidentBundle): void => bundle.replace(next);
 
   const applyStatus = (next: IncidentStatus): Promise<void> =>
     mutation
       .run('status', async () => {
-        await api.updateStatus(id, next);
-        reload();
+        apply(await api.updateStatus(id, next));
         return `Status updated to ${STATUS_LABELS[next]}.`;
       })
       .then(() => undefined);
@@ -50,8 +49,7 @@ export function IncidentPage({ id }: { id: string }): ReactElement {
   const reanalyse = (): Promise<void> =>
     mutation
       .run('reanalyse', async () => {
-        await api.reanalyse(id);
-        reload();
+        apply(await api.reanalyse(id));
         return 'Verification re-run with the latest signals and live weather.';
       })
       .then(() => undefined);
@@ -61,9 +59,8 @@ export function IncidentPage({ id }: { id: string }): ReactElement {
     const nowVerified = incident.verificationStatus !== 'operator_verified';
     return mutation
       .run('verify', async () => {
-        await api.verify(id, nowVerified, verifyNote.trim());
+        apply(await api.verify(id, nowVerified, verifyNote.trim()));
         setVerifyNote('');
-        reload();
         return nowVerified
           ? 'Marked as operator verified. This decision is recorded in the audit trail.'
           : 'Operator verification removed; the incident returns to system-derived evidence.';
@@ -74,8 +71,7 @@ export function IncidentPage({ id }: { id: string }): ReactElement {
   const decideAction = (actionId: string, decision: 'approved' | 'blocked', note: string): Promise<void> =>
     mutation
       .run('action', async () => {
-        await api.decideAction(id, actionId, decision, note);
-        reload();
+        apply(await api.decideAction(id, actionId, decision, note));
         return `Action ${decision}.`;
       })
       .then(() => undefined);
@@ -83,8 +79,7 @@ export function IncidentPage({ id }: { id: string }): ReactElement {
   const completeAction = (actionId: string): Promise<void> =>
     mutation
       .run('action', async () => {
-        await api.completeAction(id, actionId);
-        reload();
+        apply(await api.completeAction(id, actionId));
         return 'Action marked completed.';
       })
       .then(() => undefined);

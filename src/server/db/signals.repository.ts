@@ -1,5 +1,5 @@
 import type { Db } from './client';
-import type { Category, Severity, SignalKind, SignalRelation } from '../../shared/constants';
+import type { Category, Severity, SignalKind, SignalOrigin, SignalRelation } from '../../shared/constants';
 import type { SignalLink, SignalRecord } from '../../shared/schemas';
 
 interface SignalRow {
@@ -13,6 +13,7 @@ interface SignalRow {
   observed_at: string;
   source_name: string;
   source_url: string | null;
+  origin: SignalOrigin;
   created_at: string;
 }
 
@@ -37,10 +38,12 @@ export interface NewSignal {
   observedAt: string;
   sourceName: string;
   sourceUrl: string | null;
+  /** Defaults to `operator`: only the connector synchroniser marks a row independent. */
+  origin?: SignalOrigin;
 }
 
 const COLUMNS = `
-  id, kind, headline, body, area, category, severity, observed_at, source_name, source_url, created_at
+  id, kind, headline, body, area, category, severity, observed_at, source_name, source_url, origin, created_at
 `;
 
 function toRecord(row: SignalRow): SignalRecord {
@@ -55,6 +58,7 @@ function toRecord(row: SignalRow): SignalRecord {
     observedAt: row.observed_at,
     sourceName: row.source_name,
     sourceUrl: row.source_url,
+    origin: row.origin,
     createdAt: row.created_at,
   };
 }
@@ -65,8 +69,8 @@ export class SignalRepository {
   async create(signal: NewSignal, createdAt: string): Promise<SignalRecord> {
     await this.db
       .query(
-        `INSERT INTO signals (id, kind, headline, body, area, category, severity, observed_at, source_name, source_url, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO signals (id, kind, headline, body, area, category, severity, observed_at, source_name, source_url, origin, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         signal.id,
@@ -79,9 +83,10 @@ export class SignalRepository {
         signal.observedAt,
         signal.sourceName,
         signal.sourceUrl,
+        signal.origin ?? 'operator',
         createdAt,
       );
-    return { ...signal, createdAt };
+    return { ...signal, origin: signal.origin ?? 'operator', createdAt };
   }
 
   async findById(id: string): Promise<SignalRecord | null> {

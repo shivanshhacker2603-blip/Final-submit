@@ -10,6 +10,7 @@ import { serveClient } from './http/serve-client';
 import { originGuard, requestContext, requireAuth, securityHeaders, sessionLoader, type AppEnv } from './http/security';
 import { configureLogger } from './logger';
 import { createAuthRoutes } from './routes/auth';
+import { createDispatchRoutes } from './routes/dispatch';
 import { createIncidentRoutes } from './routes/incidents';
 import { createSignalRoutes } from './routes/signals';
 import type { IncidentService } from './services/incidents';
@@ -76,8 +77,13 @@ export async function createServerContext(options: ServerContextOptions): Promis
 
   app.get('/api/metrics', requireAuth(), async (c) => c.json(await services.incidents.metrics()));
 
+  // Tamper-evidence for the whole audit log, available to any signed-in operator.
+  app.get('/api/audit/integrity', requireAuth(), async (c) => c.json(await services.audit.verifyChain()));
+
   app.route('/api/auth', createAuthRoutes(services.auth, config));
   app.route('/api/incidents', createIncidentRoutes({ incidents: services.incidents, intake: services.intake, config }));
+  app.route('/api/dispatch', createDispatchRoutes({ config, actions: services.actions, audit: services.audit, now }));
+
   app.route(
     '/api/signals',
     createSignalRoutes({

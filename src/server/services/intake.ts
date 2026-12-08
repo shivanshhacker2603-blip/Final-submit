@@ -37,6 +37,14 @@ const MAGIC_NUMBERS: Record<string, number[]> = {
   'image/webp': [0x52, 0x49, 0x46, 0x46], // "RIFF"; "WEBP" is verified at offset 8
 };
 
+/** The declared MIME type is never trusted; the magic bytes must agree with it. */
+function matchesDeclaredType(bytes: Uint8Array, mimeType: string): boolean {
+  const signature = MAGIC_NUMBERS[mimeType];
+  const matches = signature ? signature.every((byte, index) => bytes[index] === byte) : false;
+  const isWebp = mimeType === 'image/webp' && String.fromCharCode(...bytes.subarray(8, 12)) === 'WEBP';
+  return matches && (mimeType !== 'image/webp' || isWebp);
+}
+
 /**
  * Decodes and sniffs an uploaded image. The declared MIME type alone is never
  * trusted, and the decoded size is bounded independently of the base64 length.
@@ -65,11 +73,39 @@ export function validatePhoto(payload: { mimeType: string; dataBase64: string })
     throw new AppError(413, 'photo_too_large', 'Images must be 4 MB or smaller');
   }
 
-  const signature = MAGIC_NUMBERS[payload.mimeType];
-  const matches = signature ? signature.every((byte, index) => bytes[index] === byte) : false;
-  const isWebp = payload.mimeType === 'image/webp' && String.fromCharCode(...bytes.subarray(8, 12)) === 'WEBP';
-  if (!matches || (payload.mimeType === 'image/webp' && !isWebp)) {
+  if (!matchesDeclaredType(bytes, payload.mimeType)) {
     throw new AppError(422, 'invalid_photo', 'The image content does not match the declared file type');
+  }
+
+  return { mimeType: payload.mimeType as ValidatedPhoto['mimeType'], dataBase64: normalized };
+}
+
+/**
+ * The retained preview is a bounded image in its own right: same content
+ * sniffing, its own smaller size ceiling, decoded rather than trusting length.
+ */
+export function validateThumbnail(payload: { mimeType: string; dataBase64: string }): ValidatedPhoto {
+  if (!LIMITS.allowedPhotoTypes.includes(payload.mimeType as ValidatedPhoto['mimeType'])) {
+    throw new AppError(422, 'invalid_photo', 'Only JPEG, PNG or WebP images are accepted');
+  }
+
+  const normalized = payload.dataBase64.replace(/\s+/g, '');
+  let binary: string;
+  try {
+    binary = atob(normalized);
+  } catch {
+    throw new AppError(422, 'invalid_photo', 'The retained preview could not be decoded');
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  if (bytes.byteLength === 0) {
+    throw new AppError(422, 'invalid_photo', 'The retained preview could not be decoded');
+  }
+  if (bytes.byteLength > LIMITS.maxPhotoThumbnailBytes) {
+    throw new AppError(413, 'photo_too_large', 'The retained preview is too large');
+  }
+  if (!matchesDeclaredType(bytes, payload.mimeType)) {
+    throw new AppError(422, 'invalid_photo', 'The preview content does not match the declared file type');
   }
 
   return { mimeType: payload.mimeType as ValidatedPhoto['mimeType'], dataBase64: normalized };
@@ -89,6 +125,7 @@ export async function intakeReport(
   const idFactory = deps.idFactory ?? (() => crypto.randomUUID());
 
   const photo = input.photo ? validatePhoto(input.photo) : undefined;
+  const thumbnail = input.photoThumbnail ? validateThumbnail(input.photoThumbnail) : undefined;
   const cleanText = sanitizeText(input.text, LIMITS.maxReportTextLength);
   const sourceType: IntakeSource = input.sourceType;
 
@@ -136,6 +173,10 @@ export async function intakeReport(
     language: input.language,
     rawText: cleanText,
     redactedText: redacted,
+    // Bounded preview only; the full-resolution upload is not retained.
+    photoThumb: thumbnail?.dataBase64 ?? null,
+    photoThumbMime: thumbnail?.mimeType ?? null,
+    photoRetainedAt: thumbnail ? receivedAtIso : null,
   });
 
   for (const link of assessment.signalLinks) {

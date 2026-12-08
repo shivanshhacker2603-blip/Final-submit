@@ -248,17 +248,21 @@ docs/                architecture, API, security, testing, deployment, evaluatio
    2.5 models for new keys, which is why 3.5 is the default; any model id can be set via `GEMINI_MODEL`.
 4. **Dictation depends on the browser's** speech recognition (Chromium-based browsers); unsupported browsers get a
    clear message and typed input.
-5. **Photos are analysed but not stored**, which keeps PII out of the database; a production system would need an
-   encrypted object store with retention policy.
+5. **The full photo is analysed but not stored.** A bounded preview (JPEG, ≤180 KB, longest edge 480 px) is retained
+   in the database for verifier review, reachable only by a signed-in operator on that incident, and purged after
+   `EVIDENCE_RETENTION_DAYS` (default 30; `bun run evidence:purge` locally). A production system would still move it
+   to an encrypted object store with the same retention rule.
 6. **Live feeds are public and best-effort.** GDACS is global; the TfL traffic feed covers London. Both can rate-limit
    or change shape, which is why a failed sync is reported per source and never blocks intake. A deployment for another
    city would add its transport authority behind the same `LiveFeed` interface.
 7. **No SMS, phone or push notifications.** Approved actions can be POSTed to an optional signed webhook
    (`DISPATCH_WEBHOOK_URL`) for a real pager/dispatch bridge, but no responder directory or messaging provider is
-   bundled; delivery failures are audited and never block the human decision.
+   bundled. A receiver can sign its acknowledgement with `DISPATCH_ACK_SECRET` and POST it to `/api/dispatch/ack`; the
+   receipt is verified, scoped to the action and incident, and recorded in the audit trail. Delivery failures are
+   audited and never block the human decision.
 8. **Coordinates come from a 16-city gazetteer** in fallback mode. A production deployment should swap in a geocoder
    behind the same interface.
 9. **No organisation scoping or role granularity** — every operator is a coordinator for the whole queue.
-10. **One photo per report; no PDF or multi-document upload.** Photo evidence is analysed but not retained, and a
-    medical-history document cannot yet be attached as a separate artefact. This is the main remaining gap against a
-    literal reading of "multiple documents", not a hidden claim.
+10. **One photo per report; no PDF or multi-document upload.** The retained item is a downscaled preview, not the
+    original file, and a medical-history document cannot yet be attached as a separate artefact. This is the main
+    remaining gap against a literal reading of "multiple documents", not a hidden claim.

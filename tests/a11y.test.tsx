@@ -92,6 +92,7 @@ describe('accessibility (axe-core WCAG 2.2 AA scan)', () => {
             locationText: 'Adyar, Chennai',
             actions: [{ title: 'Request water rescue', ownerRole: 'Field operations', timeframe: 'Within 15 minutes' }],
             duplicateSuspected: true,
+            photoRetained: false,
           }}
           signedIn
           onReset={() => undefined}
@@ -139,6 +140,7 @@ describe('accessibility (axe-core WCAG 2.2 AA scan)', () => {
               redactedText: 'Three children trapped near Adyar bridge.',
               actions: [],
               signalLinks: [],
+              photoEvidence: null,
             }}
           />
         </ul>

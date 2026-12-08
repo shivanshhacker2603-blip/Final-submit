@@ -57,7 +57,10 @@ CREATE TABLE IF NOT EXISTS incidents (
   source_type TEXT NOT NULL,
   language TEXT NOT NULL,
   raw_text TEXT NOT NULL,
-  redacted_text TEXT NOT NULL
+  redacted_text TEXT NOT NULL,
+  photo_thumb TEXT,
+  photo_thumb_mime TEXT,
+  photo_retained_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_incidents_created ON incidents (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents (status, created_at DESC);
@@ -75,6 +78,7 @@ CREATE TABLE IF NOT EXISTS signals (
   observed_at TEXT NOT NULL,
   source_name TEXT NOT NULL,
   source_url TEXT,
+  origin TEXT NOT NULL DEFAULT 'operator' CHECK (origin IN ('connector', 'operator')),
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_signals_observed ON signals (observed_at DESC);
@@ -115,6 +119,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
   event TEXT NOT NULL,
   actor TEXT NOT NULL,
   detail TEXT NOT NULL DEFAULT '{}',
+  prev_hash TEXT,
+  hash TEXT,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log (entity, entity_id, created_at DESC);

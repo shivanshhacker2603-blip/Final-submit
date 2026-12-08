@@ -121,6 +121,11 @@ are secure. Headers are applied to every response including static assets (a bug
 changes, verification decisions and action decisions with actor, timestamp and detail. The repository exposes only
 `append` and `list` — no update or delete path exists in code.
 
+Each row is hash-chained: `hash = SHA-256(prev_hash, id, entity, entity_id, event, actor, detail, at)` in insertion
+order, written transactionally with the row. `GET /api/audit/integrity` (operator-only) re-walks the chain and reports
+the first break; rows written before the chain existed are reported as `legacy`, not silently trusted. This makes
+out-of-band edits detectable, though it is not a signature and a writer who rewrites the whole chain can still forge it.
+
 ## 3. Evidence
 
 | Control | Automated evidence |

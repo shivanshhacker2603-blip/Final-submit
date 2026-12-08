@@ -25,6 +25,9 @@ export function SignalList({ signals }: { signals: SignalRecord[] }): ReactEleme
             {signal.area} · {signal.sourceName}
             {signal.category ? ` · ${CATEGORY_LABELS[signal.category]}` : ''}
           </p>
+          <Badge tone={signal.origin === 'connector' ? 'info' : 'neutral'}>
+            {signal.origin === 'connector' ? 'Live feed · independent' : 'Operator entry · context only'}
+          </Badge>
           {signal.sourceUrl ? (
             <a href={signal.sourceUrl} rel="noopener noreferrer nofollow" target="_blank">
               Source

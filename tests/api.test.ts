@@ -4,8 +4,10 @@ import type {
   IncidentPage,
   IntakeReceipt,
   AuthSessionResponse,
+  AuditIntegrityReport,
   MetricsResponse,
 } from '../src/shared/schemas';
+import { SignalRepository } from '../src/server/db/signals.repository';
 import { createHarness, json, request, signIn, type Harness } from './helpers';
 
 const FLOOD_REPORT =
@@ -280,6 +282,45 @@ describe('intake pipeline', () => {
     const session = await signIn(context);
     await submitReport(context);
 
+    // Verification only counts a machine-ingested connector signal, which is
+    // what the live feeds produce; an operator entry is deliberately excluded.
+    await new SignalRepository(context.db).create(
+      {
+        id: crypto.randomUUID(),
+        kind: 'weather',
+        headline: 'Red alert for heavy rainfall',
+        body: 'Extremely heavy rainfall expected across Chennai district.',
+        area: 'Chennai Tamil Nadu',
+        category: 'flood',
+        severity: 'critical',
+        observedAt: '2026-06-01T08:00:00.000Z',
+        sourceName: 'Regional Meteorological Centre',
+        sourceUrl: 'https://example.org/alerts/chennai-rain',
+        origin: 'connector',
+      },
+      '2026-06-01T08:00:00.000Z',
+    );
+
+    const second = await submitReport(
+      context,
+      'Water is entering homes in Chennai near the market. Around 10 families need shelter and clean water.',
+      { sourceType: 'voice' },
+    );
+    expect(second.response.status).toBe(201);
+    expect(second.body.receipt.verificationStatus).toBe('corroborated');
+    expect(second.body.receipt.checks.find((check) => check.id === 'signal_corroboration')?.outcome).toBe('pass');
+
+    const detail = await request(context, `/api/incidents/${second.body.receipt.id}`, { cookie: session.cookie });
+    const incident = (await json<{ incident: IncidentDetail }>(detail)).incident;
+    expect(incident.signalLinks).toHaveLength(1);
+    expect(incident.signalLinks[0]?.relation).toBe('corroborates');
+  });
+
+  test('an operator-entered signal is context only and cannot corroborate its own report', async () => {
+    const { context } = await harness();
+    const session = await signIn(context);
+    await submitReport(context);
+
     const signalResponse = await request(context, '/api/signals', {
       method: 'POST',
       cookie: session.cookie,
@@ -303,13 +344,32 @@ describe('intake pipeline', () => {
       { sourceType: 'voice' },
     );
     expect(second.response.status).toBe(201);
-    expect(second.body.receipt.verificationStatus).toBe('corroborated');
-    expect(second.body.receipt.checks.find((check) => check.id === 'signal_corroboration')?.outcome).toBe('pass');
+    expect(second.body.receipt.verificationStatus).toBe('unverified');
+    const check = second.body.receipt.checks.find((entry) => entry.id === 'signal_corroboration');
+    expect(check?.outcome).toBe('warn');
+    expect(check?.detail).toContain('not independent evidence');
+  });
 
-    const detail = await request(context, `/api/incidents/${second.body.receipt.id}`, { cookie: session.cookie });
-    const incident = (await json<{ incident: IncidentDetail }>(detail)).incident;
-    expect(incident.signalLinks).toHaveLength(1);
-    expect(incident.signalLinks[0]?.relation).toBe('corroborates');
+  test('the audit chain verifies and detects a tampered entry', async () => {
+    const { context } = await harness();
+    const session = await signIn(context);
+    await submitReport(context);
+
+    const initial = await json<AuditIntegrityReport>(
+      await request(context, '/api/audit/integrity', { cookie: session.cookie }),
+    );
+    expect(initial.ok).toBe(true);
+    expect(initial.checked).toBeGreaterThan(0);
+
+    await context.db
+      .query(`UPDATE audit_log SET detail = '{"tampered":true}' WHERE rowid = (SELECT MIN(rowid) FROM audit_log)`)
+      .run();
+
+    const tampered = await json<AuditIntegrityReport>(
+      await request(context, '/api/audit/integrity', { cookie: session.cookie }),
+    );
+    expect(tampered.ok).toBe(false);
+    expect(tampered.brokenAt).not.toBeNull();
   });
 });
 
@@ -391,6 +451,11 @@ describe('actions and object-level authorization', () => {
       body: { decision: 'approved', note: 'Dispatched rescue boat 2.' },
     });
     expect(approve.status).toBe(200);
+    // The decision answers with the new incident and audit trail, so the UI does
+    // not need two follow-up reads.
+    const bundle = await json<{ incident: IncidentDetail; audit: { event: string }[] }>(approve);
+    expect(bundle.incident.status).toBe('dispatched');
+    expect(bundle.audit.some((entry) => entry.event === 'action.approved')).toBe(true);
 
     const after = await request(context, `/api/incidents/${incidentId}`, { cookie: session.cookie });
     const updated = (await json<{ incident: IncidentDetail }>(after)).incident;

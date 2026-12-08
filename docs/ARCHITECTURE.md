@@ -48,7 +48,7 @@ Single deployable unit, layered, no microservices.
 | `client/lib/useMutation.ts` | One in-flight mutation, busy key, error/notice slot | Replace `api` or bypass CSRF |
 | `client/lib/usePhotoAttachment.ts` | Photo validation, base64 read and the single preview object URL's lifecycle | Know the submission payload |
 | `ai/heuristic/` | Offline extraction split into lexicon, normaliser and extractor | Produce facts the text does not contain |
-| `services/incidents.ts` | State transitions, action decisions, audit; one private primitive per lookup, status change and assessment write | Trust ids from the client |
+| `services/incidents/` | Operator facade over `reads`, `verification` and `actions`; a status transition and its audit entry are written together, and the facade keeps the old `IncidentService` surface | Trust ids from the client |
 | `services/live-signals/` | One module per connector (`gdacs`, `tfl`), shared parser/value helpers, and a synchroniser that alone validates, dedupes, writes and audits | Let a connector write or dedupe |
 | `ai/extractor.ts` | Engine selection, schema validation, normalisation | Leak provider errors to users |
 | `db/*.repository.ts` | SQL and row mapping | Business rules |
@@ -84,7 +84,7 @@ The dependency direction is one-way: `client`/`routes` → `services` → `db`/`
 | `signals` | Independent evidence | `kind`, `area`, `category`, `observed_at`, `source_url` | observed, category+observed, source_url (dedupe) |
 | `incident_signals` | Evidence link with relation | `(incident_id, signal_id)` PK, `relation` | PK |
 | `actions` | Human-approved responses | `incident_id`, `status`, `decided_*` | incident, status+created |
-| `audit_log` | Append-only trail | `entity`, `entity_id`, `event`, `actor` | entity+entity_id+created |
+| `audit_log` | Append-only, hash-chained trail (`prev_hash`, `hash`; SHA-256 over prev hash, row identity, event, actor, detail and time) | `entity`, `entity_id`, `event`, `actor`, `prev_hash`, `hash` | entity+entity_id+created |
 
 JSON arrays are used for short, bounded lists (needs, hazards) because they are always read whole with the incident.
 Foreign keys are enforced; `ON DELETE CASCADE` keeps dependent rows consistent. Migrations are idempotent and recorded

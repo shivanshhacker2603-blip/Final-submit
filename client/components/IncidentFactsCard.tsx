@@ -48,10 +48,25 @@ export function IncidentFactsCard({ incident }: { incident: IncidentDetail }): R
         </Alert>
       ) : null}
 
-      {incident.sourceType === 'photo' && incident.rawText.trim().length === 0 ? (
+      {incident.photoEvidence ? (
+        <figure className="photo-preview">
+          <img
+            src={`/api/incidents/${encodeURIComponent(incident.id)}/evidence/photo`}
+            alt="Scene submitted by the reporter, retained for verification"
+            width={320}
+            height={200}
+          />
+          <figcaption className="muted">
+            Retained preview from the reporter. Full-resolution uploads are not stored, access is limited to signed-in
+            operators, and the preview is purged by the evidence-retention policy.
+          </figcaption>
+        </figure>
+      ) : null}
+
+      {incident.sourceType === 'photo' && incident.rawText.trim().length === 0 && !incident.photoEvidence ? (
         <Alert tone="info" title="Photo-only report">
-          The image was analysed at intake and is not retained. The extracted facts above and a callback to the reporter
-          are the only evidence available for verification.
+          No preview was retained for this report, so the extracted facts above and a callback to the reporter are the
+          evidence available for verification.
         </Alert>
       ) : null}
 

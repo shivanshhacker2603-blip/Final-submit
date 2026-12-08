@@ -27,6 +27,8 @@ export interface Resource<T> {
   error: string;
   loading: boolean;
   reload: () => void;
+  /** Install a fresher value the server returned with a mutation, no refetch. */
+  replace: (data: T) => void;
 }
 
 export function describeError(cause: unknown, fallback: string): string {
@@ -84,6 +86,17 @@ export function useResource<T>(
     setAttempt((value) => value + 1);
   }, [requestSignature]);
 
+  // A mutation already produced the new bundle, so the page can install it
+  // directly. Clearing the error here is a user-triggered state write, not an
+  // effect, and the value is tagged with the current request so a late refetch
+  // still wins if it is newer.
+  const replace = useCallback(
+    (data: T) => {
+      setState({ key: requestSignature, data, error: '' });
+    },
+    [requestSignature],
+  );
+
   const settled = state.key === requestSignature;
   const loading = !settled || (state.data === null && state.error === '');
 
@@ -92,5 +105,6 @@ export function useResource<T>(
     error: loading ? '' : state.error,
     loading,
     reload,
+    replace,
   };
 }

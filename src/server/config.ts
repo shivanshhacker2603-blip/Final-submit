@@ -35,6 +35,8 @@ export interface AppConfig {
   /** Live GDACS + TfL ingestion. Disabled makes the connector endpoint a no-op. */
   liveSignalsEnabled: boolean;
   liveFeedTimeoutMs: number;
+  /** Retained evidence previews older than this are purged. */
+  evidenceRetentionDays: number;
   seedOperator: OperatorSeed | null;
   rateLimits: {
     ingest: RateLimitRule;
@@ -160,6 +162,11 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
       min: 500,
       max: 30_000,
       name: 'LIVE_FEED_TIMEOUT_MS',
+    }),
+    evidenceRetentionDays: parseInteger(source.EVIDENCE_RETENTION_DAYS, 30, {
+      min: 1,
+      max: 3650,
+      name: 'EVIDENCE_RETENTION_DAYS',
     }),
     seedOperator:
       seedEmail && seedPassword

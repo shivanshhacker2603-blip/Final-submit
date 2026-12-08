@@ -11,6 +11,8 @@ import type { ActionRecord, IncidentDetail } from '../../shared/schemas';
 
 export interface DispatchPayload {
   event: 'action.approved';
+  /** Echoed back by the receiver in its signed acknowledgement. */
+  deliveryId: string;
   sentAt: string;
   approvedBy: string;
   incident: {
@@ -47,6 +49,16 @@ export interface Dispatcher {
 
 export const SIGNATURE_HEADER = 'x-lifeline-signature';
 export const EVENT_HEADER = 'x-lifeline-event';
+
+export async function verifySignature(secret: string, body: string, supplied: string): Promise<boolean> {
+  const expected = await signPayload(secret, body);
+  if (supplied.length !== expected.length) return false;
+  let mismatch = 0;
+  for (let index = 0; index < expected.length; index += 1) {
+    mismatch |= expected.charCodeAt(index) ^ supplied.charCodeAt(index);
+  }
+  return mismatch === 0;
+}
 
 export async function signPayload(secret: string, body: string): Promise<string> {
   const encoder = new TextEncoder();
@@ -119,6 +131,7 @@ export function buildDispatchPayload(input: {
   const { incident, action, actor, at } = input;
   return {
     event: 'action.approved',
+    deliveryId: crypto.randomUUID(),
     sentAt: at,
     approvedBy: actor,
     incident: {

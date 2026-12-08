@@ -72,7 +72,13 @@ async function insertIncident(repo: IncidentRepository, override: Partial<NewInc
 
 async function signal(
   signals: SignalRepository,
-  input: { area: string; category: 'flood' | null; body?: string; kind?: 'weather' | 'traffic' | 'news' | 'field' },
+  input: {
+    area: string;
+    category: 'flood' | null;
+    body?: string;
+    kind?: 'weather' | 'traffic' | 'news' | 'field';
+    origin?: 'connector' | 'operator';
+  },
 ): Promise<void> {
   await signals.create(
     {
@@ -86,6 +92,7 @@ async function signal(
       observedAt: new Date(FIXED_NOW.getTime() - 30 * 60 * 1000).toISOString(),
       sourceName: 'Test Met Office',
       sourceUrl: null,
+      origin: input.origin ?? 'connector',
     },
     FIXED_NOW.toISOString(),
   );
@@ -181,6 +188,18 @@ describe('verification scoring', () => {
     const weather = assessment.checks.find((check) => check.id === 'live_weather');
     expect(weather?.outcome).toBe('warn');
     expect(assessment.verificationStatus).toBe('unverified');
+  });
+
+  test('an operator-entered alert is context, never independent corroboration', async () => {
+    const { deps, signals } = await setup();
+    await signal(signals, { area: 'Adyar Chennai', category: 'flood', origin: 'operator' });
+
+    const assessment = await assessReport({ extraction: floodedChennaiExtraction(), receivedAt: FIXED_NOW }, deps);
+    const check = assessment.checks.find((entry) => entry.id === 'signal_corroboration');
+    expect(check?.outcome).toBe('warn');
+    expect(check?.detail).toContain('not independent evidence');
+    expect(assessment.verificationStatus).toBe('unverified');
+    expect(assessment.signalLinks[0]?.relation).toBe('context');
   });
 
   test('an official all-clear contradicts the report and blocks corroboration', async () => {

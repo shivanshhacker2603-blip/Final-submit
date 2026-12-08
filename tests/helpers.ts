@@ -28,6 +28,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     weatherTimeoutMs: 500,
     liveSignalsEnabled: true,
     liveFeedTimeoutMs: 500,
+    evidenceRetentionDays: 30,
     seedOperator: null,
     rateLimits: {
       ingest: { windowMs: 60_000, max: 1_000 },
@@ -79,6 +80,7 @@ export interface RequestOptions {
   origin?: string;
   ip?: string;
   rawBody?: string;
+  headers?: Record<string, string>;
 }
 
 export async function request(context: ServerContext, path: string, options: RequestOptions = {}): Promise<Response> {
@@ -86,6 +88,7 @@ export async function request(context: ServerContext, path: string, options: Req
   if (options.cookie) headers.set('cookie', options.cookie);
   if (options.csrf) headers.set('x-csrf-token', options.csrf);
   if (options.origin) headers.set('origin', options.origin);
+  for (const [name, value] of Object.entries(options.headers ?? {})) headers.set(name, value);
 
   const body = options.rawBody ?? (options.body === undefined ? undefined : JSON.stringify(options.body));
   if (body !== undefined) headers.set('content-type', 'application/json');

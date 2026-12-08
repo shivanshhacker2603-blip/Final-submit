@@ -109,6 +109,25 @@ async function rebuildStaleTables(db: Db): Promise<void> {
   }
 }
 
+/**
+ * `CREATE TABLE IF NOT EXISTS` never changes an existing table, so a database
+ * created by an older revision needs the new columns added explicitly. The
+ * definition is a trusted literal from this module, never user input.
+ */
+async function ensureColumn(db: Db, table: string, column: string, definition: string): Promise<void> {
+  try {
+    const columns = await db.query<{ name: string }>(`PRAGMA table_info(${table})`).all();
+    if (columns.some((row) => row.name === column)) return;
+    await db.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();
+  } catch (error) {
+    logger.debug('schema_column_skipped', {
+      table,
+      column,
+      reason: error instanceof Error ? error.message : 'unknown',
+    });
+  }
+}
+
 export async function migrate(db: Db): Promise<MigrationResult> {
   const applied: string[] = [];
   const version = '001_initial';
@@ -133,6 +152,15 @@ export async function migrate(db: Db): Promise<MigrationResult> {
       });
     }
   }
+
+  // Columns added after the initial schema. Guarded per column so a fresh
+  // database with the current schema and an upgraded one converge.
+  await ensureColumn(db, 'signals', 'origin', "TEXT NOT NULL DEFAULT 'operator'");
+  await ensureColumn(db, 'incidents', 'photo_thumb', 'TEXT');
+  await ensureColumn(db, 'incidents', 'photo_thumb_mime', 'TEXT');
+  await ensureColumn(db, 'incidents', 'photo_retained_at', 'TEXT');
+  await ensureColumn(db, 'audit_log', 'prev_hash', 'TEXT');
+  await ensureColumn(db, 'audit_log', 'hash', 'TEXT');
 
   try {
     const existing = await db.query<{ id: string }>('SELECT id FROM schema_migrations WHERE id = ?').get(version);
