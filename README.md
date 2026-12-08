@@ -85,7 +85,7 @@ Lifeline Bridge is a working prototype of that transducer, built as an operation
 | Problem-statement requirement | How it is met | Evidence |
 |---|---|---|
 | Accept unstructured, messy real-world input | Text, browser dictation, photos, and signal feeds | Live smoke test + `tests/api.test.ts` |
-| "Anything": voice, traffic, weather, news, photos | Voice (Web Speech) and photo intake; **live** weather (Open-Meteo), traffic (TfL) and humanitarian news (GDACS) plus manual field signals drive verification | Intake page, `SignalsPage`, `services/live-signals.ts` |
+| "Anything": voice, traffic, weather, news, photos | Voice (Web Speech) and photo intake; **live** weather (Open-Meteo), traffic (TfL) and humanitarian news (GDACS) plus manual field signals drive verification | Intake page, `SignalsPage`, `services/live-signals/` |
 | Instantly convert to structured data | One synchronous pipeline: sanitise → extract → verify → rank → plan | `tests/heuristic.test.ts`, `receipt` response |
 | **Verified** output | Four independent checks + contradiction detection + operator verification | `tests/verification.test.ts` |
 | **Life-saving actions** | Category-specific playbooks, S1 escalation, vulnerable-group support worker | `tests/api.test.ts` |

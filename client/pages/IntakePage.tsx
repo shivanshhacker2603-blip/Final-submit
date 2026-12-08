@@ -1,86 +1,30 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { LIMITS } from '../../src/shared/constants';
 import type { IntakeReceipt } from '../../src/shared/schemas';
 import { ApiError, api, type ReportDraft } from '../lib/api';
 import { useDictation } from '../lib/useDictation';
+import { usePhotoAttachment } from '../lib/usePhotoAttachment';
 import { Alert, Button, Card, Field } from '../components/ui';
 import { IntakeReceiptCard } from '../components/IntakeReceipt';
 
-interface PhotoState {
-  dataUrl: string;
-  base64: string;
-  mimeType: string;
-  name: string;
-}
-
 export function IntakePage({ signedIn }: { signedIn: boolean }): ReactElement {
   const [text, setText] = useState('');
-  const [photo, setPhoto] = useState<PhotoState | null>(null);
-  const [photoError, setPhotoError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<IntakeReceipt | null>(null);
-  // The preview URL is owned by this component: one ref holds the live object URL
-  // so it is revoked exactly once, whether the photo is replaced, removed or the
-  // page unmounts.
-  const objectUrlRef = useRef<string | null>(null);
+  const attachment = usePhotoAttachment();
+  const photo = attachment.photo;
 
   const dictation = useDictation((transcript) => {
     setText((current) => `${current}${current && !current.endsWith(' ') ? ' ' : ''}${transcript}`);
   });
 
-  const revokePhotoUrl = (): void => {
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = null;
-    }
-  };
-
-  useEffect(() => revokePhotoUrl, []);
-
   const reset = (): void => {
     setReceipt(null);
     setText('');
-    setPhoto(null);
-    setPhotoError(null);
+    attachment.reset();
     setError(null);
     dictation.reset();
-  };
-
-  const onPhotoChange = (event: ChangeEvent<HTMLInputElement>): void => {
-    const file = event.target.files?.[0];
-    setPhotoError(null);
-    if (!file) return;
-
-    if (!LIMITS.allowedPhotoTypes.includes(file.type as (typeof LIMITS.allowedPhotoTypes)[number])) {
-      setPhotoError('Use a JPEG, PNG or WebP image.');
-      return;
-    }
-    if (file.size > LIMITS.maxPhotoBytes) {
-      setPhotoError('Images must be 4 MB or smaller.');
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : '';
-      const base64 = result.includes(',') ? result.slice(result.indexOf(',') + 1) : '';
-      if (!base64) {
-        setPhotoError('That image could not be read.');
-        return;
-      }
-      revokePhotoUrl();
-      const dataUrl = URL.createObjectURL(file);
-      objectUrlRef.current = dataUrl;
-      setPhoto({ dataUrl, base64, mimeType: file.type, name: file.name });
-    };
-    reader.onerror = () => setPhotoError('That image could not be read.');
-    reader.readAsDataURL(file);
-  };
-
-  const clearPhoto = (): void => {
-    revokePhotoUrl();
-    setPhoto(null);
   };
 
   const submit = async (): Promise<void> => {
@@ -188,14 +132,14 @@ export function IntakePage({ signedIn }: { signedIn: boolean }): ReactElement {
           label="Photo (optional)"
           htmlFor="report-photo"
           hint="JPEG, PNG or WebP up to 4 MB. Photos are analysed by the configured model and are not stored."
-          error={photoError ?? undefined}
+          error={attachment.error ?? undefined}
         >
           <input
             id="report-photo"
             type="file"
             accept={LIMITS.allowedPhotoTypes.join(',')}
             capture="environment"
-            onChange={onPhotoChange}
+            onChange={attachment.onFileChange}
           />
         </Field>
 
@@ -204,7 +148,7 @@ export function IntakePage({ signedIn }: { signedIn: boolean }): ReactElement {
             <img src={photo.dataUrl} alt="Preview of what you selected" width={320} height={200} />
             <div>
               <p>{photo.name}</p>
-              <Button variant="ghost" onClick={clearPhoto}>
+              <Button variant="ghost" onClick={attachment.clear}>
                 Remove photo
               </Button>
             </div>

@@ -1,6 +1,7 @@
-import type { IntakeSource } from '../../src/shared/constants';
+import type { IncidentStatus, IntakeSource } from '../../src/shared/constants';
 import type {
   ActionRecord,
+  ApiErrorBody,
   AuditEntry,
   AuthSessionResponse,
   IncidentDetail,
@@ -59,6 +60,14 @@ function parseJson(text: string): unknown {
   }
 }
 
+/** Reads the server's error envelope without trusting the payload's shape. */
+function readErrorBody(payload: unknown): ApiErrorBody['error'] | null {
+  if (typeof payload !== 'object' || payload === null) return null;
+  const body = (payload as Partial<ApiErrorBody>).error;
+  if (typeof body !== 'object' || body === null || typeof body.message !== 'string') return null;
+  return body;
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = { accept: 'application/json' };
@@ -77,8 +86,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const payload = text ? parseJson(text) : null;
 
   if (!response.ok) {
-    const error = (payload as { error?: { message?: string; code?: string; fields?: Record<string, string> } } | null)
-      ?.error;
+    const error = readErrorBody(payload);
     if (response.status === 401) unauthorizedHandler?.();
     throw new ApiError(
       error?.message ?? `Request failed with status ${response.status}`,
@@ -101,7 +109,7 @@ export const api = {
     apiRequest<IncidentPage>(`/incidents?${params.toString()}`, signal ? { signal } : {}),
   getIncident: (id: string, signal?: AbortSignal) =>
     apiRequest<{ incident: IncidentDetail }>(`/incidents/${encodeURIComponent(id)}`, signal ? { signal } : {}),
-  updateStatus: (id: string, status: string) =>
+  updateStatus: (id: string, status: IncidentStatus) =>
     apiRequest<{ incident: IncidentDetail }>(`/incidents/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: { status },

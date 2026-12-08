@@ -46,11 +46,13 @@ Single deployable unit, layered, no microservices.
 | `container.ts` / `http/*` | Composition root, error mapping, static client, trusted client-IP hand-off | Contain domain rules |
 | `client/lib/useResource.ts` | Fetch lifecycle: request keys, stale-response discarding, abort, retry | Know about a specific endpoint |
 | `client/lib/useMutation.ts` | One in-flight mutation, busy key, error/notice slot | Replace `api` or bypass CSRF |
+| `client/lib/usePhotoAttachment.ts` | Photo validation, base64 read and the single preview object URL's lifecycle | Know the submission payload |
 | `ai/heuristic/` | Offline extraction split into lexicon, normaliser and extractor | Produce facts the text does not contain |
-| `services/incidents.ts` | State transitions, action decisions, audit | Trust ids from the client |
+| `services/incidents.ts` | State transitions, action decisions, audit; one private primitive per lookup, status change and assessment write | Trust ids from the client |
+| `services/live-signals/` | One module per connector (`gdacs`, `tfl`), shared parser/value helpers, and a synchroniser that alone validates, dedupes, writes and audits | Let a connector write or dedupe |
 | `ai/extractor.ts` | Engine selection, schema validation, normalisation | Leak provider errors to users |
-| `ai/heuristic.ts` | Offline extraction | Guess unknown facts |
 | `db/*.repository.ts` | SQL and row mapping | Business rules |
+| `shared/schemas/` | One module per contract domain (common, extraction, intake, signals, auth, incidents, responses), re-exported from `index.ts` | Treat a response shape as validated input |
 | `shared/*` | Contracts, vocabulary, priority, sanitisation | Import server-only modules |
 
 The dependency direction is one-way: `client`/`routes` → `services` → `db`/`ai` → `shared`.

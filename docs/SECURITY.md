@@ -55,7 +55,7 @@ output → domain** (sanitised, schema-validated where structured, never execute
 
 ### Input handling
 
-- Every request body/query is parsed by a Zod schema (`src/shared/schemas.ts`); failures return field-level `422`.
+- Every request body/query is parsed by a Zod schema (`src/shared/schemas/`); failures return field-level `422`.
 - Text is stripped of control characters and HTML tags, whitespace-normalised and length-capped before storage.
 - Headlines reject `<`, `>` and control characters outright (defence in depth on top of React's escaping).
 - Signal source links are restricted to `http(s)`. A `javascript:` or `data:` URL would otherwise become a stored
