@@ -81,6 +81,8 @@ export interface IncidentSummary {
   engine: (typeof EXTRACTION_ENGINES)[number];
   engineNote: string | null;
   sourceType: (typeof INTAKE_SOURCES)[number];
+  /** Cumulative: dictation contributed text, even if the report was edited later. */
+  voiceUsed: boolean;
   language: string;
   redactedText: string;
   /** Metadata only; the bytes are served from an authenticated endpoint. */

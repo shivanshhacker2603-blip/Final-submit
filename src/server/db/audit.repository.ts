@@ -1,4 +1,5 @@
-import type { Db } from './client';
+import type { Db, SqlStatement } from './client';
+import { isUniqueViolation } from './sql-errors';
 import { parseJsonColumn } from './json';
 import type { AuditEntry, AuditIntegrityReport } from '../../shared/schemas';
 
@@ -80,19 +81,40 @@ interface ChainedRow {
 }
 
 export class AuditRepository {
+  private chainTail: Promise<unknown> = Promise.resolve();
+
   constructor(private readonly db: Db) {}
+
+  /**
+   * Serialises chain writers inside one process. SQLite has a single writer, so
+   * queueing here removes retry storms under load; the database constraint and
+   * the retry loop are still what protect a multi-isolate D1 deployment, where
+   * no in-process queue can see the other writers.
+   */
+  async withChainLock<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.chainTail.then(work, work);
+    this.chainTail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
 
   async append(input: AuditAppendInput): Promise<void> {
     await this.appendMany([input]);
   }
 
   /**
-   * Writes a whole intake's audit entries in one (or a few) multi-row insert(s).
-   * The chain is computed first, in order, then persisted in batches; rowid order
-   * still matches event order, so `list` keeps its newest-first guarantee.
+   * Builds the insert statements for a trail without writing them, so intake can
+   * commit the incident, its actions and this trail in one atomic batch.
+   *
+   * The chain head is read here; two concurrent readers can therefore choose the
+   * same predecessor. The unique index on `prev_hash` turns that race into a
+   * constraint failure (never a fork), and `appendMany`/intake retry from the new
+   * head. `verifyChain` remains the independent check that no break survived.
    */
-  async appendMany(inputs: AuditAppendInput[]): Promise<void> {
-    if (inputs.length === 0) return;
+  async prepareAppend(inputs: AuditAppendInput[]): Promise<SqlStatement[]> {
+    if (inputs.length === 0) return [];
 
     const last = await this.db
       .query<{ hash: string | null }>('SELECT hash FROM audit_log ORDER BY rowid DESC LIMIT 1')
@@ -129,6 +151,7 @@ export class AuditRepository {
       prevHash = hash;
     }
 
+    const statements: SqlStatement[] = [];
     for (let start = 0; start < rows.length; start += AUDIT_ROWS_PER_INSERT) {
       const batch = rows.slice(start, start + AUDIT_ROWS_PER_INSERT);
       const values = batch.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
@@ -146,12 +169,35 @@ export class AuditRepository {
           row.at,
         );
       }
-      await this.db
-        .query(
-          `INSERT INTO audit_log (id, entity, entity_id, event, actor, detail, prev_hash, hash, created_at)
-           VALUES ${values}`,
-        )
-        .run(...params);
+      statements.push({
+        sql: `INSERT INTO audit_log (id, entity, entity_id, event, actor, detail, prev_hash, hash, created_at)
+              VALUES ${values}`,
+        params,
+      });
+    }
+    return statements;
+  }
+
+  /**
+   * Writes a whole trail atomically. A concurrent writer that chose the same
+   * predecessor loses the unique-constraint race; this loop then re-reads the
+   * new head and rebuilds every hash, so the entry is neither lost nor forked.
+   */
+  async appendMany(inputs: AuditAppendInput[]): Promise<void> {
+    if (inputs.length === 0) return;
+    await this.withChainLock(() => this.appendUnlocked(inputs));
+  }
+
+  private async appendUnlocked(inputs: AuditAppendInput[]): Promise<void> {
+    const maxAttempts = 50;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        await this.db.batch(await this.prepareAppend(inputs));
+        return;
+      } catch (error) {
+        if (!isUniqueViolation(error) || attempt === maxAttempts - 1) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1 + Math.floor(Math.random() * 8)));
+      }
     }
   }
 

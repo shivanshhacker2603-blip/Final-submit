@@ -80,11 +80,12 @@ The dependency direction is one-way: `client`/`routes` → `services` → `db`/`
 |---|---|---|---|
 | `users` | Operator accounts | `email` unique, `password_hash` (PBKDF2-SHA256, 100k) | unique email |
 | `sessions` | Server-side sessions | `token_hash` PK, `user_id`, `csrf_token`, `expires_at` | user, expiry |
-| `incidents` | Structured report + assessment | `priority_band`, `status`, `category`, `region`, JSON arrays | created, status+created, band+score, category+region+created |
+| `incidents` | Structured report + assessment (`voice_used` keeps cumulative dictation provenance) | `priority_band`, `status`, `category`, `region`, JSON arrays | created, status+created, band+score, category+region+created |
 | `signals` | Independent evidence | `kind`, `area`, `category`, `observed_at`, `source_url` | observed, category+observed, source_url (dedupe) |
 | `incident_signals` | Evidence link with relation | `(incident_id, signal_id)` PK, `relation` | PK |
 | `actions` | Human-approved responses | `incident_id`, `status`, `decided_*` | incident, status+created |
-| `audit_log` | Append-only, hash-chained trail (`prev_hash`, `hash`; SHA-256 over prev hash, row identity, event, actor, detail and time) | `entity`, `entity_id`, `event`, `actor`, `prev_hash`, `hash` | entity+entity_id+created |
+| `audit_log` | Append-only, hash-chained trail (`prev_hash`, `hash`; SHA-256 over prev hash, row identity, event, actor, detail and time; unique `prev_hash` is the chain CAS) | `entity`, `entity_id`, `event`, `actor`, `prev_hash`, `hash` | entity+entity_id+created, unique prev_hash |
+| `dispatch_receipts` | Consumed delivery ids; the primary-key INSERT is the replay check | `delivery_id` PK, `incident_id`, `action_id`, `status`, `received_at` | delivery_id, action_id |
 
 JSON arrays are used for short, bounded lists (needs, hazards) because they are always read whole with the incident.
 Foreign keys are enforced; `ON DELETE CASCADE` keeps dependent rows consistent. Migrations are idempotent and recorded

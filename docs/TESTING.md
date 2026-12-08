@@ -21,16 +21,16 @@ Client and provider suites share one harness (`tests/support.ts`): a single happ
 There is no mocking of the database or of HTTP: API tests exercise the same `createServerContext` graph as production,
 with an injected clock and a fetch stub so results are deterministic and offline.
 
-## 2. Inventory (311 tests, 1065 assertions)
+## 2. Inventory (328 tests, 1,127 assertions)
 
 | Suite | Tests | Representative cases |
 |---|---:|---|
-| `tests/api.test.ts` | 31 | auth/401/403, CSRF, foreign origin, intake validation, markup neutralisation, corroboration end-to-end, pagination, filtering, SQL-injection attempt, metrics, approve → dispatch, cross-incident IDOR, operator verification, signals auth, rate limiting, oversized body, generic 500, bare `/api` JSON 404 |
-| `tests/verification.test.ts` | 16 | area token matching, completeness pass/warn/fail, photo-only report stays unverified, unverified without independent source, signal corroboration, live rainfall pass, dry-weather caution, all-clear contradiction, duplicate severity warning, unavailable weather, confidence/status derivation, only explicit counter-evidence is conflicting |
-| `tests/api-edge.test.ts` | 35 | malformed bodies, generic 500 that leaks no internals, login throttling, re-analysis, action completion and blocking, photo intake (PNG/WebP/mismatch/structurally invalid base64), provider outages (Gemini and weather), corrupt JSON columns, pagination/audit/signal boundaries, duplicate detection, metrics windows |
+| `tests/api.test.ts` | 33 | auth/401/403, CSRF, foreign origin, intake validation, markup neutralisation, corroboration end-to-end, pagination, filtering, SQL-injection attempt, metrics, approve → dispatch, cross-incident IDOR, operator verification, signals auth, rate limiting, oversized body, generic 500, bare `/api` JSON 404 |
+| `tests/verification.test.ts` | 17 | area token matching, completeness pass/warn/fail, photo-only report stays unverified, unverified without independent source, signal corroboration, live rainfall pass, dry-weather caution, all-clear contradiction, duplicate severity warning, unavailable weather, confidence/status derivation, only explicit counter-evidence is conflicting |
+| `tests/api-edge.test.ts` | 44 | malformed bodies, generic 500 that leaks no internals, login throttling, re-analysis, action completion and blocking, photo intake (PNG/WebP/mismatch/structurally invalid base64), provider outages (Gemini and weather), corrupt JSON columns, pagination/audit/signal boundaries, duplicate detection, metrics windows |
 | `tests/auth-service.test.ts` | 9 | bootstrap idempotency and email normalisation, distinct session tokens, expiry boundary, revocation, expired-session purge |
 | `tests/config.test.ts` | 19 | environment defaults, production cookie/HSTS config, boolean/port/rate-limit/seed/origin parsing, invalid values fail fast, log-level validation |
-| `tests/db.test.ts` | 12 | idempotent migration, schema tables, reset, foreign keys, unique emails, JSON degradation, LIKE escaping, repository metrics and ordering, audit integrity tolerance |
+| `tests/db.test.ts` | 13 | idempotent migration, schema tables, reset, foreign keys, unique emails, JSON degradation, LIKE escaping, repository metrics and ordering, audit integrity tolerance |
 | `tests/client-lib.test.ts` | 16 | relative/absolute formatting, confidence clamping, label and tone mapping, per-route document titles, CSRF-aware fetch, error envelope mapping, 401 handling, network failure propagation, route/method contract for every endpoint wrapper |
 | `tests/client-hooks.test.tsx` | 11 | hash router (default route, navigation, no duplicate history entry), dictation (unsupported browser, interim results ignored, permission denial, unmount stops the microphone), auth provider (session bootstrap + CSRF install, 401 sign-out, logout failure handling, misuse outside the provider) |
 | `tests/client-components.test.tsx` | 16 | action decisions (approve, block requires a reason, failure announced, completion), signal form (trim/mapping, server field errors), intake (empty report blocked, text submission + receipt, rejected report keeps the text), sign-in (failure stays, success navigates), triage confirmation (focus moves to the destructive button, cancel returns focus to the select), render error boundary (recoverable page, structured log, healthy children untouched) |
@@ -40,14 +40,15 @@ with an injected clock and a fetch stub so results are deterministic and offline
 | `tests/gemini.test.ts` | 8 | provider transport: key in a header (not the URL), response schema/temperature, image inline data, retry on 503, no retry on 400, safety block, non-JSON response, empty candidate |
 | `tests/weather.test.ts` | 4 | snapshot parsing, disabled no-op, cache TTL, failure and malformed-response degradation |
 | `tests/live-signals.test.ts` | 8 | XML entity/item parsing and limits, GDACS + TfL mapping, provider errors, cross-feed dedupe, failing-feed isolation, disabled no-op, sync route auth/CSRF |
-| `tests/hardening.test.ts` | 3 | per-account login throttle across changing IPs, independent account budgets, per-operator mutation budget |
+| `tests/hardening.test.ts` | 4 | per-account login throttle across changing IPs, email-case variants sharing one budget, independent account budgets, per-operator mutation budget |
+| `tests/integrity.test.ts` | 4 | real-database concurrency: 12 simultaneous intakes end with `verifyChain().ok === true`; 16 simultaneous appends neither fork nor drop entries; a simulated audit failure rolls the report back; a successful report commits with exactly four audit rows |
 | `tests/static-assets.test.ts` | 6 | SPA shell, immutable hashed assets, missing-asset 404, navigation fallback, encoded traversal refusal, missing build directory |
 | `tests/extractor.test.ts` | 13 | Gemini disabled without key, key in header not URL, structured-output request, retry once on 500, no retry on 400, safety block/non-JSON handling, photo inline data, engine selection, schema-invalid fallback, provider-error fallback, prompt sanitisation, prompt-injection instruction, unknown headcount nullable in the response schema |
 | `tests/heuristic.test.ts` | 10 | messy flood report, medical emergency, unknown facts stay unknown, traffic/fire/utility classification, count parsing (numeric/word/"family of"), markup stripping, photo-only placeholder, normalisation |
 | `tests/priority.test.ts` | 6 | band boundaries, log scale cap, S1 for critical life threat, conflicting evidence penalty, factor sum, unknown headcount |
 | `tests/sanitize.test.ts` | 5 | whitespace, control characters/markup, length ceiling, PII redaction, ordinary numbers preserved |
 | `tests/incident-mapper.test.ts` | 7 | row → summary/detail mapping, extraction rebuild for re-analysis, omitted optional coordinates, life-threat boolean, empty JSON arrays |
-| `tests/client-pages.test.tsx` | 21 | queue loading/success/error/retry/refresh/empty/filters/debounce/pagination, incident loading/render/failure, approval and rejection with CSRF, duplicate-submit prevention, status PATCH, re-analysis, operator verification, action completion, photo-only and fallback notes |
+| `tests/client-pages.test.tsx` | 22 | queue loading/success/error/retry/refresh/empty/filters/debounce/pagination, incident loading/render/failure, approval and rejection with CSRF, duplicate-submit prevention, status PATCH, re-analysis, operator verification, action completion, photo-only and fallback notes |
 | `tests/a11y.test.tsx` | 8 | axe scans of login, intake, intake receipt, queue card, action controls, signal form, triage card and verification panel; **any** impact level fails the run, not only serious/critical |
 | `tests/weather-check.test.ts` | 8 | fire supported by heat and by wind, calm fire caution, severe-rain structural support, high-wind traffic support, mild-weather caution, not-applicable hazard, provider returns nothing, weather disabled |
 | `tests/d1-adapter.test.ts` | 3 | D1 parameter binding and metadata mapping (the deployed Worker adapter), idempotent migration, pre-intake table shape rebuilt child-before-parent |
@@ -59,11 +60,12 @@ with an injected clock and a fetch stub so results are deterministic and offline
 bun run format:check → All matched files use Prettier code style
 bun run lint         → 0 errors, 0 warnings (--max-warnings=0)
 bun run typecheck    → 0 errors
-bun test             → 311 pass, 0 fail (27 files, 1,065 assertions, ~19 s)
-bun run test:coverage→ coverage gate passes (server 99.1%, client 96.9%, overall 98.3% / 95.2%)
-bun run test:e2e     → 1 passed (Chromium, ~3 s of test time)
-bun run test:worker  → WORKER RUNTIME CHECK PASSED (workerd, D1, env.ASSETS)
-bun run build        → success (client 194.9 kB JS / 17.6 kB CSS, gzip 61.5 kB / 4.2 kB)
+bun test             → 328 pass, 0 fail (28 files, 1,127 assertions, ~20 s)
+bun run test:coverage→ coverage gate passes (server 98.88%, client 94.86%, overall 97.54% / 94.99%)
+bun run test:e2e     → 3 passed (Chromium: journey + full-page axe at 3 viewports)
+bun run test:load    → 200 reports @ 20 concurrent: 85.5 req/s, p95 293 ms, 0 failures
+bun run test:worker  → WORKER RUNTIME CHECK PASSED (workerd, D1 batch, env.ASSETS)
+bun run build        → success (client 197.47 kB JS / 17.80 kB CSS, gzip 62.53 kB / 4.24 kB)
 bun run test:smoke   → SMOKE PASSED (single-origin API + built SPA, cookies, CSRF, audit, cleanup)
 live Gemini call     → engine: gemini, category: flood, 2 people, no fallback note (manual, with a real key)
 live connector sync  → 30 signals inserted (15 GDACS, 15 TfL); a Jakarta flood report then corroborated by GDACS

@@ -17,6 +17,8 @@ import type {
 export interface ReportDraft {
   text: string;
   sourceType: IntakeSource;
+  /** Cumulative: dictation contributed text, even if the wording was edited. */
+  voiceUsed: boolean;
   language: string;
   photo?: { mimeType: string; dataBase64: string };
   /** Bounded preview retained for verifier review; optional. */

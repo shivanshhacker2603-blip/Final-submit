@@ -122,9 +122,20 @@ changes, verification decisions and action decisions with actor, timestamp and d
 `append` and `list` — no update or delete path exists in code.
 
 Each row is hash-chained: `hash = SHA-256(prev_hash, id, entity, entity_id, event, actor, detail, at)` in insertion
-order, written transactionally with the row. `GET /api/audit/integrity` (operator-only) re-walks the chain and reports
-the first break; rows written before the chain existed are reported as `legacy`, not silently trusted. This makes
-out-of-band edits detectable, though it is not a signature and a writer who rewrites the whole chain can still forge it.
+order. `GET /api/audit/integrity` (operator-only) re-walks the chain and reports the first break; rows written before the
+chain existed are reported as `legacy`, not silently trusted. This makes out-of-band edits detectable, though it is not
+a signature and a writer who rewrites the whole chain can still forge it.
+
+Chain consistency is enforced, not hoped for. A unique index on `prev_hash` means two writers that read the same head
+cannot both commit a child: the loser gets a constraint failure and retries from the new head (`appendMany`), so the
+chain cannot fork or silently drop an entry. In one process an async queue also serialises writers, which removed the
+retry storms seen under load. An intake's report, signal links, actions and audit entries commit as **one**
+`Db.batch` — `BEGIN IMMEDIATE`/`COMMIT` on SQLite, the atomic `batch()` API on D1 — so a failure leaves neither a report
+without a trail nor a trail without a report.
+
+Dispatch receipts are replay-protected in durable storage: `dispatch_receipts.delivery_id` is the primary key and the
+consuming INSERT *is* the check, so a replayed or concurrent body returns `409 receipt_replayed` and the audit trail
+gains exactly one `dispatch.acknowledged` entry.
 
 ## 3. Evidence
 

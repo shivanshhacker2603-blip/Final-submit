@@ -4,6 +4,7 @@ import { dispatchAckSchema } from '../../shared/schemas';
 import type { AppConfig } from '../config';
 import type { ActionRepository } from '../db/actions.repository';
 import type { AuditRepository } from '../db/audit.repository';
+import type { DispatchReceiptRepository } from '../db/dispatch-receipts.repository';
 import { rateLimit, type AppEnv } from '../http/security';
 import { parseWith } from '../http/validate';
 import { SIGNATURE_HEADER, verifySignature } from '../services/dispatch';
@@ -24,6 +25,7 @@ export function createDispatchRoutes(deps: {
   config: AppConfig;
   actions: ActionRepository;
   audit: AuditRepository;
+  receipts: DispatchReceiptRepository;
   now: () => Date;
 }): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
@@ -57,6 +59,13 @@ export function createDispatchRoutes(deps: {
       }
 
       const at = deps.now().toISOString();
+      // Consumption is the unique INSERT itself: two concurrent replays cannot
+      // both pass a separate check-then-write window.
+      const consumed = await deps.receipts.consume(body, at);
+      if (!consumed) {
+        return c.json({ error: { code: 'receipt_replayed', message: 'This receipt was already accepted' } }, 409);
+      }
+
       await deps.audit.append({
         entity: 'incident',
         entityId: body.incidentId,

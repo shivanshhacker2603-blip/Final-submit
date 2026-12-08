@@ -35,6 +35,30 @@ describe('account-scoped login throttling', () => {
     expect(limited.headers.get('retry-after')).toBeTruthy();
   });
 
+  test('case variants of one mailbox share the same account budget', async () => {
+    const harness = await createHarness({
+      rateLimits: {
+        ingest: { windowMs: 60_000, max: 1_000 },
+        login: { windowMs: 60_000, max: 1_000 },
+        loginAccount: { windowMs: 60_000, max: 2 },
+        mutation: { windowMs: 60_000, max: 1_000 },
+      },
+    });
+    harnesses.push(harness);
+
+    const attempt = (email: string, ip: string) =>
+      request(harness.context, '/api/auth/login', {
+        method: 'POST',
+        ip,
+        body: { email, password: 'wrong-password-123' },
+      });
+
+    expect((await attempt('target@example.org', '198.51.100.1')).status).toBe(401);
+    expect((await attempt('TARGET@Example.ORG', '198.51.100.2')).status).toBe(401);
+    const limited = await attempt('Target@Example.org', '198.51.100.3');
+    expect(limited.status).toBe(429);
+  });
+
   test('different accounts keep independent budgets', async () => {
     const harness = await createHarness({
       rateLimits: {

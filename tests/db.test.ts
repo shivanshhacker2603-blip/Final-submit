@@ -72,6 +72,7 @@ function incidentRow(overrides: Partial<NewIncidentRow> = {}): NewIncidentRow {
     engine: 'heuristic',
     engineNote: null,
     sourceType: 'text',
+    voiceUsed: false,
     language: 'en',
     rawText: 'raw report',
     redactedText: 'redacted report',

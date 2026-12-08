@@ -82,7 +82,16 @@ export async function createServerContext(options: ServerContextOptions): Promis
 
   app.route('/api/auth', createAuthRoutes(services.auth, config));
   app.route('/api/incidents', createIncidentRoutes({ incidents: services.incidents, intake: services.intake, config }));
-  app.route('/api/dispatch', createDispatchRoutes({ config, actions: services.actions, audit: services.audit, now }));
+  app.route(
+    '/api/dispatch',
+    createDispatchRoutes({
+      config,
+      actions: services.actions,
+      audit: services.audit,
+      receipts: services.dispatchReceipts,
+      now,
+    }),
+  );
 
   app.route(
     '/api/signals',

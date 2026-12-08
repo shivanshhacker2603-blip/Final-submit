@@ -297,6 +297,10 @@ describe('IntakePage', () => {
 
     expect(buttonByText(container, 'Submit report').disabled).toBe(true);
     expect(container.textContent).toContain('not an emergency line');
+    // The public form must describe the real retention rule, not claim nothing
+    // is stored while a bounded preview is retained server-side.
+    expect(container.textContent).not.toContain('Photos are analysed by the configured model and are not stored');
+    expect(container.textContent).toContain('a small preview may be kept');
 
     await typeInto(
       container.querySelector('#report-text')!,
@@ -314,6 +318,7 @@ describe('IntakePage', () => {
     expect(calls[0]?.init?.method).toBe('POST');
     const body = JSON.parse(calls[0]?.init?.body as string) as Record<string, unknown>;
     expect(body.sourceType).toBe('text');
+    expect(body.voiceUsed).toBe(false);
     expect(body.language).toBe('en');
     expect(body.text).toContain('Adyar bridge');
     expect(body.photo).toBeUndefined();

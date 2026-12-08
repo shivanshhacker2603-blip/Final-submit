@@ -121,8 +121,9 @@ export function IncidentPage({ id }: { id: string }): ReactElement {
           <h1>{incident.title}</h1>
           <p className="page-heading__lede">{incident.summary}</p>
           <p className="muted">
-            Received {formatDateTime(incident.createdAt)} · {incident.sourceType} report · language{' '}
-            {incident.language.toUpperCase()} · priority score {incident.priorityScore}/100
+            Received {formatDateTime(incident.createdAt)} · {incident.sourceType} report
+            {incident.voiceUsed ? ' (dictated)' : ''} · language {incident.language.toUpperCase()} · priority score{' '}
+            {incident.priorityScore}/100
           </p>
         </div>
         <div className="page-heading__actions">

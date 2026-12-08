@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS incidents (
   language TEXT NOT NULL,
   raw_text TEXT NOT NULL,
   redacted_text TEXT NOT NULL,
+  voice_used INTEGER NOT NULL DEFAULT 0,
   photo_thumb TEXT,
   photo_thumb_mime TEXT,
   photo_retained_at TEXT
@@ -124,3 +125,16 @@ CREATE TABLE IF NOT EXISTS audit_log (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log (entity, entity_id, created_at DESC);
+-- Chain CAS: a valid linear chain has exactly one row per prev_hash (the genesis
+-- row is the only one with an empty prev_hash). Two concurrent writers that read
+-- the same head therefore collide here instead of forking the chain.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_prev_hash ON audit_log (prev_hash);
+
+CREATE TABLE IF NOT EXISTS dispatch_receipts (
+  delivery_id TEXT PRIMARY KEY,
+  incident_id TEXT NOT NULL,
+  action_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('received', 'failed')),
+  received_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_dispatch_receipts_action ON dispatch_receipts (action_id);

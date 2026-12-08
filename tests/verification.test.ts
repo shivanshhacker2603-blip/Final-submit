@@ -63,6 +63,7 @@ async function insertIncident(repo: IncidentRepository, override: Partial<NewInc
     engine: 'heuristic',
     engineNote: null,
     sourceType: 'text',
+    voiceUsed: false,
     language: 'en',
     rawText: 'Water on the road near Adyar.',
     redactedText: 'Water on the road near Adyar.',

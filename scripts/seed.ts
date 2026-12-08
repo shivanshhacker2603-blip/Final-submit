@@ -128,6 +128,7 @@ if (incidentCount > 0) {
   console.log(`Incidents already present (${incidentCount}); skipping demo incidents`);
 } else {
   const intakeDeps = {
+    db,
     incidents,
     actions,
     signals,
@@ -141,21 +142,25 @@ if (incidentCount > 0) {
   const reports = [
     {
       sourceType: 'text' as const,
+      voiceUsed: false,
       language: 'en',
       text: 'URGENT pls help my uncle and 3 kids are stuck on the first floor near Adyar bridge Chennai, water is rising fast and phone battery is dying. We need a boat and drinking water. My number is 9876543210.',
     },
     {
       sourceType: 'voice' as const,
+      voiceUsed: true,
       language: 'en',
       text: 'Calling from Guwahati ward 12, the whole lane is flooded, my mother is bedridden and we cannot move her. Need medical help and a wheelchair accessible vehicle.',
     },
     {
       sourceType: 'text' as const,
+      voiceUsed: false,
       language: 'en',
       text: 'There is smoke coming from the market area in Patna, people are saying a cylinder exploded near the vegetable stalls.',
     },
     {
       sourceType: 'text' as const,
+      voiceUsed: false,
       language: 'en',
       text: 'Power has been out in our colony since this morning, transformer is sparking and children are studying for exams.',
     },

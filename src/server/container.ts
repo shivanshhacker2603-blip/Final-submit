@@ -5,6 +5,7 @@ import type { AppConfig } from './config';
 import { ActionRepository } from './db/actions.repository';
 import { AuditRepository } from './db/audit.repository';
 import type { Db } from './db/client';
+import { DispatchReceiptRepository } from './db/dispatch-receipts.repository';
 import { IncidentRepository } from './db/incidents.repository';
 import { SignalRepository } from './db/signals.repository';
 import { SessionRepository, UserRepository } from './db/users.repository';
@@ -20,6 +21,7 @@ export interface ServiceContainer {
   signals: SignalRepository;
   actions: ActionRepository;
   audit: AuditRepository;
+  dispatchReceipts: DispatchReceiptRepository;
   geminiConfigured: boolean;
   now: () => Date;
   fetchImpl?: typeof fetch;
@@ -45,6 +47,7 @@ export function createContainer(options: ContainerOptions): ServiceContainer {
   const usersRepo = new UserRepository(db);
   const sessionsRepo = new SessionRepository(db);
   const auditRepo = new AuditRepository(db);
+  const dispatchReceiptsRepo = new DispatchReceiptRepository(db);
 
   const gemini = createGeminiClient(config, fetchImpl ?? fetch);
   const extractor = createExtractor({ gemini });
@@ -68,6 +71,7 @@ export function createContainer(options: ContainerOptions): ServiceContainer {
   });
 
   const intake: IntakeDeps = {
+    db,
     incidents: incidentsRepo,
     actions: actionsRepo,
     signals: signalsRepo,
@@ -97,6 +101,7 @@ export function createContainer(options: ContainerOptions): ServiceContainer {
     signals: signalsRepo,
     actions: actionsRepo,
     audit: auditRepo,
+    dispatchReceipts: dispatchReceiptsRepo,
     geminiConfigured: gemini !== null,
     now,
     ...(fetchImpl ? { fetchImpl } : {}),

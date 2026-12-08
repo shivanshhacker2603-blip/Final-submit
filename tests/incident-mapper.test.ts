@@ -40,6 +40,7 @@ function row(overrides: Partial<IncidentRow> = {}): IncidentRow {
     language: 'en',
     raw_text: 'Water is rising near the Adyar bridge.',
     redacted_text: 'Water is rising near the Adyar bridge.',
+    voice_used: 0,
     photo_thumb: null,
     photo_thumb_mime: null,
     photo_retained_at: null,

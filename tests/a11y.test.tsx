@@ -136,6 +136,7 @@ describe('accessibility (axe-core WCAG 2.2 AA scan)', () => {
               engine: 'gemini',
               engineNote: null,
               sourceType: 'text',
+              voiceUsed: false,
               language: 'en',
               redactedText: 'Three children trapped near Adyar bridge.',
               actions: [],

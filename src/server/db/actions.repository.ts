@@ -1,4 +1,4 @@
-import type { Db } from './client';
+import type { Db, SqlStatement } from './client';
 import type { ActionStatus, PriorityBand } from '../../shared/constants';
 import type { ActionRecord } from '../../shared/schemas';
 
@@ -56,7 +56,8 @@ export class ActionRepository {
   constructor(private readonly db: Db) {}
 
   /** One multi-row insert per playbook instead of one round trip per action. */
-  async createMany(actions: NewAction[]): Promise<void> {
+  createManyStatements(actions: NewAction[]): SqlStatement[] {
+    const statements: SqlStatement[] = [];
     // 8 bound parameters per row; stay under D1's per-statement ceiling.
     const rowsPerInsert = 11;
     for (let start = 0; start < actions.length; start += rowsPerInsert) {
@@ -75,13 +76,17 @@ export class ActionRepository {
           action.createdAt,
         );
       }
-      await this.db
-        .query(
-          `INSERT INTO actions (id, incident_id, title, detail, owner_role, timeframe, priority_band, status, created_at)
-           VALUES ${values}`,
-        )
-        .run(...params);
+      statements.push({
+        sql: `INSERT INTO actions (id, incident_id, title, detail, owner_role, timeframe, priority_band, status, created_at)
+              VALUES ${values}`,
+        params,
+      });
     }
+    return statements;
+  }
+
+  async createMany(actions: NewAction[]): Promise<void> {
+    await this.db.batch(this.createManyStatements(actions));
   }
 
   async listByIncidentIds(ids: string[]): Promise<Map<string, ActionRecord[]>> {

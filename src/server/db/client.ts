@@ -12,8 +12,21 @@ export interface DbStatement<T = unknown> {
   run(...params: unknown[]): Promise<{ changes: number; lastInsertRowid: number }>;
 }
 
+export interface SqlStatement {
+  sql: string;
+  params?: unknown[];
+}
+
 export interface Db {
   query<T = unknown>(sql: string): DbStatement<T>;
+  /**
+   * Executes every statement atomically: all of them commit, or none does.
+   * SQLite runs them inside BEGIN IMMEDIATE/COMMIT; D1 uses its batch API, which
+   * is itself a single transaction. This is the only multi-statement write path
+   * the repositories use for a report, so an incident can never exist without
+   * its audit trail (or vice versa).
+   */
+  batch(statements: SqlStatement[]): Promise<void>;
   close(): void;
 }
 
@@ -28,6 +41,7 @@ export function openDatabase(db: unknown): Db {
 interface D1Like {
   prepare(sql: string): D1StatementLike;
   exec(sql: string): Promise<unknown>;
+  batch(statements: D1StatementLike[]): Promise<unknown>;
 }
 
 interface D1StatementLike {
@@ -65,6 +79,18 @@ class D1Adapter implements Db {
         };
       },
     };
+  }
+
+  async batch(statements: SqlStatement[]): Promise<void> {
+    if (statements.length === 0) return;
+    const prepared = statements.map((statement) => {
+      const preparedStatement = this.d1.prepare(statement.sql);
+      return statement.params && statement.params.length > 0
+        ? preparedStatement.bind(...statement.params)
+        : preparedStatement;
+    });
+    // D1's batch is atomic: a failure rolls the whole set back.
+    await this.d1.batch(prepared);
   }
 
   close(): void {
@@ -161,6 +187,7 @@ export async function migrate(db: Db): Promise<MigrationResult> {
   await ensureColumn(db, 'incidents', 'photo_retained_at', 'TEXT');
   await ensureColumn(db, 'audit_log', 'prev_hash', 'TEXT');
   await ensureColumn(db, 'audit_log', 'hash', 'TEXT');
+  await ensureColumn(db, 'incidents', 'voice_used', 'INTEGER NOT NULL DEFAULT 0');
 
   try {
     const existing = await db.query<{ id: string }>('SELECT id FROM schema_migrations WHERE id = ?').get(version);

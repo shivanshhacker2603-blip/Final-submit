@@ -11,6 +11,7 @@ export interface IntakeTrailInput {
   sourceType: IntakeSource;
   language: string;
   hasPhoto: boolean;
+  voiceUsed: boolean;
   textLength: number;
   engine: string;
   engineNote: string | null;
@@ -33,6 +34,7 @@ export function buildIntakeTrail(input: IntakeTrailInput): AuditAppendInput[] {
     sourceType,
     language,
     hasPhoto,
+    voiceUsed,
     textLength,
     engine,
     engineNote,
@@ -49,7 +51,7 @@ export function buildIntakeTrail(input: IntakeTrailInput): AuditAppendInput[] {
       event: AUDIT_EVENTS.reportReceived,
       actor,
       at: receivedAtIso,
-      detail: { sourceType, language, hasPhoto, textLength },
+      detail: { sourceType, language, hasPhoto, voiceUsed, textLength },
     },
     {
       entity: 'incident',

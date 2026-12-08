@@ -263,7 +263,7 @@ describe('API surface', () => {
       },
       {
         label: 'submitReport',
-        run: () => api.submitReport({ text: 'Water is rising', sourceType: 'text', language: 'en' }),
+        run: () => api.submitReport({ text: 'Water is rising', sourceType: 'text', voiceUsed: false, language: 'en' }),
         url: '/api/incidents',
         method: 'POST',
       },

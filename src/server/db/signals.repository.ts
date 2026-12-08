@@ -1,4 +1,4 @@
-import type { Db } from './client';
+import type { Db, SqlStatement } from './client';
 import type { Category, Severity, SignalKind, SignalOrigin, SignalRelation } from '../../shared/constants';
 import type { SignalLink, SignalRecord } from '../../shared/schemas';
 
@@ -135,13 +135,22 @@ export class SignalRepository {
     );
   }
 
+  linkStatement(
+    incidentId: string,
+    signalId: string,
+    relation: SignalRelation,
+    note: string,
+    at: string,
+  ): SqlStatement {
+    return {
+      sql: `INSERT OR REPLACE INTO incident_signals (incident_id, signal_id, relation, note, created_at)
+            VALUES (?, ?, ?, ?, ?)`,
+      params: [incidentId, signalId, relation, note, at],
+    };
+  }
+
   async link(incidentId: string, signalId: string, relation: SignalRelation, note: string, at: string): Promise<void> {
-    await this.db
-      .query(
-        `INSERT OR REPLACE INTO incident_signals (incident_id, signal_id, relation, note, created_at)
-         VALUES (?, ?, ?, ?, ?)`,
-      )
-      .run(incidentId, signalId, relation, note, at);
+    await this.db.batch([this.linkStatement(incidentId, signalId, relation, note, at)]);
   }
 
   async linksForIncident(incidentId: string): Promise<SignalLink[]> {

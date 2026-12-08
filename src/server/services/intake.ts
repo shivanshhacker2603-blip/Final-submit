@@ -4,7 +4,9 @@ import { redactPersonalData, sanitizeText } from '../../shared/sanitize';
 import type { Extractor } from '../ai/extractor';
 import type { ActionRepository, NewAction } from '../db/actions.repository';
 import type { AuditRepository } from '../db/audit.repository';
+import type { Db } from '../db/client';
 import type { IncidentRepository } from '../db/incidents.repository';
+import { isUniqueViolation } from '../db/sql-errors';
 import type { SignalRepository } from '../db/signals.repository';
 import { AppError } from '../errors';
 import { toIncidentDetail } from './incident-mapper';
@@ -15,6 +17,8 @@ import { assessReport } from './verification';
 import type { WeatherChecker } from './weather';
 
 export interface IntakeDeps {
+  /** The same connection the repositories use; intake commits one atomic batch. */
+  db: Db;
   incidents: IncidentRepository;
   actions: ActionRepository;
   signals: SignalRepository;
@@ -143,7 +147,7 @@ export async function intakeReport(
   const priority = priorityFor(extraction, assessment.verificationStatus);
   const incidentId = idFactory();
 
-  await deps.incidents.create({
+  const incidentStatement = deps.incidents.insertStatement({
     id: incidentId,
     createdAt: receivedAtIso,
     status: 'new',
@@ -173,15 +177,12 @@ export async function intakeReport(
     language: input.language,
     rawText: cleanText,
     redactedText: redacted,
+    voiceUsed: input.voiceUsed,
     // Bounded preview only; the full-resolution upload is not retained.
     photoThumb: thumbnail?.dataBase64 ?? null,
     photoThumbMime: thumbnail?.mimeType ?? null,
     photoRetainedAt: thumbnail ? receivedAtIso : null,
   });
-
-  for (const link of assessment.signalLinks) {
-    await deps.signals.link(incidentId, link.signalId, link.relation, link.note, receivedAtIso);
-  }
 
   const playbook = buildPlaybook({ category: extraction.category, band: priority.band, extraction });
   const plannedActions: NewAction[] = playbook.map((action) => ({
@@ -190,26 +191,52 @@ export async function intakeReport(
     incidentId,
     createdAt: receivedAtIso,
   }));
-  await deps.actions.createMany(plannedActions);
 
-  // One insert for the whole intake trail rather than four sequential writes.
-  await deps.audit.appendMany(
-    buildIntakeTrail({
-      incidentId,
-      actor,
-      receivedAtIso,
-      sourceType,
-      language: input.language,
-      hasPhoto: Boolean(photo),
-      textLength: cleanText.length,
-      engine: outcome.engine,
-      engineNote: outcome.note,
-      extraction,
-      assessment,
-      priority,
-      actionCount: plannedActions.length,
-    }),
+  const linkStatements = assessment.signalLinks.map((link) =>
+    deps.signals.linkStatement(incidentId, link.signalId, link.relation, link.note, receivedAtIso),
   );
+  const trail = buildIntakeTrail({
+    incidentId,
+    actor,
+    receivedAtIso,
+    sourceType,
+    language: input.language,
+    hasPhoto: Boolean(photo),
+    voiceUsed: input.voiceUsed,
+    textLength: cleanText.length,
+    engine: outcome.engine,
+    engineNote: outcome.note,
+    extraction,
+    assessment,
+    priority,
+    actionCount: plannedActions.length,
+  });
+
+  // The report, its signal links, its actions and its audit trail are one
+  // database transaction: either the whole record exists or none of it does. The
+  // audit hashes are rebuilt from the current head if a concurrent intake wins
+  // the chain race (unique index on prev_hash), never forked or dropped.
+  await deps.audit.withChainLock(async () => {
+    const maxAttempts = 50;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const auditStatements = await deps.audit.prepareAppend(trail);
+        await deps.db.batch([
+          incidentStatement,
+          ...linkStatements,
+          ...deps.actions.createManyStatements(plannedActions),
+          ...auditStatements,
+        ]);
+        return;
+      } catch (error) {
+        if (!isUniqueViolation(error) || attempt === maxAttempts - 1) throw error;
+        // Lose the chain race, not the report: back off a little and rebuild the
+        // hashes from the winner's head. The whole batch rolled back, so retrying
+        // cannot duplicate the incident or its actions.
+        await new Promise((resolve) => setTimeout(resolve, 1 + Math.floor(Math.random() * 8)));
+      }
+    }
+  });
 
   const created = await deps.incidents.findById(incidentId);
   if (!created) {

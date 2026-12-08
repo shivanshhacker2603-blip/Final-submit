@@ -1,4 +1,4 @@
-import type { Db } from './client';
+import type { Db, SqlStatement } from './client';
 import type {
   Category,
   IncidentStatus,
@@ -40,6 +40,7 @@ export interface IncidentRow {
   language: string;
   raw_text: string;
   redacted_text: string;
+  voice_used: number;
   photo_thumb: string | null;
   photo_thumb_mime: string | null;
   photo_retained_at: string | null;
@@ -75,6 +76,8 @@ export interface NewIncidentRow {
   language: string;
   rawText: string;
   redactedText: string;
+  /** Dictation contributed text at some point, even if it was edited after. */
+  voiceUsed: boolean;
   /** Bounded preview retained for verification; the full photo is not stored. */
   photoThumb?: string | null;
   photoThumbMime?: string | null;
@@ -94,7 +97,7 @@ const COLUMNS = `
   id, created_at, updated_at, status, category, severity, title, summary, location_text, region,
   latitude, longitude, people_affected, life_threat, vulnerable_groups, needs, hazards, missing_info,
   priority_score, priority_band, priority_factors, verification_status, confidence, checks,
-  engine, engine_note, source_type, language, raw_text, redacted_text,
+  engine, engine_note, source_type, language, raw_text, redacted_text, voice_used,
   photo_thumb, photo_thumb_mime, photo_retained_at
 `;
 
@@ -105,24 +108,22 @@ function escapeLike(term: string): string {
 export class IncidentRepository {
   constructor(private readonly db: Db) {}
 
-  async create(input: NewIncidentRow): Promise<void> {
-    await this.db
-      .query(
-        `INSERT INTO incidents (
+  /** The row insert as a statement, so intake can commit it with its audit trail. */
+  insertStatement(input: NewIncidentRow): SqlStatement {
+    return {
+      sql: `INSERT INTO incidents (
            id, created_at, updated_at, status, category, severity, title, summary, location_text, region,
            latitude, longitude, people_affected, life_threat, vulnerable_groups, needs, hazards, missing_info,
            priority_score, priority_band, priority_factors, verification_status, confidence, checks,
            engine, engine_note, source_type, language, raw_text, redacted_text,
-           photo_thumb, photo_thumb_mime, photo_retained_at
+           voice_used, photo_thumb, photo_thumb_mime, photo_retained_at
          ) VALUES (
            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
            ?, ?, ?, ?, ?, ?, ?, ?,
            ?, ?, ?, ?, ?, ?,
-           ?, ?, ?, ?, ?, ?, ?, ?, ?
+           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          )`,
-      )
-      // D1 supports only ordered (? / ?NNN) parameters, so bind positionally.
-      .run(
+      params: [
         input.id,
         input.createdAt,
         input.createdAt,
@@ -153,10 +154,16 @@ export class IncidentRepository {
         input.language,
         input.rawText,
         input.redactedText,
+        input.voiceUsed ? 1 : 0,
         input.photoThumb ?? null,
         input.photoThumbMime ?? null,
         input.photoRetainedAt ?? null,
-      );
+      ],
+    };
+  }
+
+  async create(input: NewIncidentRow): Promise<void> {
+    await this.db.batch([this.insertStatement(input)]);
   }
 
   async findById(id: string): Promise<IncidentRow | null> {

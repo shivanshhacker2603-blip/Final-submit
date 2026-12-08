@@ -23,6 +23,8 @@ export const intakeSchema = z
   .object({
     text: z.string().max(LIMITS.maxReportTextLength).default(''),
     sourceType: z.enum(INTAKE_SOURCES),
+    /** Cumulative provenance: dictation contributed text, even if edited later. */
+    voiceUsed: z.boolean().default(false),
     language: z.string().trim().min(2).max(12).default('en'),
     photo: photoSchema.optional(),
     /** Optional bounded preview retained for human verification. */

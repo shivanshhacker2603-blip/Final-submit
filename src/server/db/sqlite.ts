@@ -9,7 +9,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { Database, type SQLQueryBindings } from 'bun:sqlite';
-import type { Db, DbStatement } from './client';
+import type { Db, DbStatement, SqlStatement } from './client';
 
 class SqliteStatement<T> implements DbStatement<T> {
   constructor(
@@ -37,6 +37,32 @@ class SqliteDb implements Db {
 
   query<T = unknown>(sql: string): DbStatement<T> {
     return new SqliteStatement<T>(this.database, sql);
+  }
+
+  /**
+   * Statements run synchronously between BEGIN and COMMIT, so no other request
+   * can interleave a write into this transaction: there is no await inside the
+   * critical section. IMMEDIATE takes the write lock up front, which turns a
+   * concurrent writer into a bounded wait rather than a late failure.
+   */
+  batch(statements: SqlStatement[]): Promise<void> {
+    if (statements.length === 0) return Promise.resolve();
+    this.database.exec('BEGIN IMMEDIATE');
+    try {
+      for (const statement of statements) {
+        const query = this.database.query(statement.sql);
+        if (statement.params && statement.params.length > 0) {
+          query.run(...(statement.params as unknown as SQLQueryBindings[]));
+        } else {
+          query.run();
+        }
+      }
+      this.database.exec('COMMIT');
+      return Promise.resolve();
+    } catch (error) {
+      this.database.exec('ROLLBACK');
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
   }
 
   close(): void {

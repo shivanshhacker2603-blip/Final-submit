@@ -18,7 +18,9 @@ export function createAuthRoutes(auth: AuthService, config: AppConfig): Hono<App
     rateLimit(config.rateLimits.login, (c) => `login:${c.get('clientIp')}`),
     async (c) => {
       const body = parseWith(loginSchema, await readJson(c));
-      const account = accountLimiter.check(`account:${body.email}`);
+      // Same normalisation the authentication path uses, so case or surrounding
+      // whitespace cannot buy a fresh per-account budget.
+      const account = accountLimiter.check(`account:${body.email.trim().toLowerCase()}`);
       if (!account.allowed) {
         return c.json(
           {

@@ -678,6 +678,33 @@ describe('dispatch receipts', () => {
     expect(acknowledgement?.detail.deliveryId).toBe('delivery-0001');
   });
 
+  test('a replayed receipt is refused and never double-audited, even concurrently', async () => {
+    const { context } = await harness(DISPATCH_CONFIG);
+    const session = await signIn(context);
+    const created = await submit(context);
+    const incidentId = created.body.receipt.id;
+    const body = JSON.stringify({
+      deliveryId: 'delivery-replay-01',
+      incidentId,
+      actionId: await firstActionId(context, incidentId),
+      status: 'received',
+    });
+    const headers = { [SIGNATURE_HEADER]: await signPayload(SECRET, body) };
+    const send = () => request(context, '/api/dispatch/ack', { method: 'POST', rawBody: body, headers });
+
+    const [first, second] = await Promise.all([send(), send()]);
+    expect([first.status, second.status].sort()).toEqual([200, 409]);
+
+    const replay = await send();
+    expect(replay.status).toBe(409);
+    expect(((await replay.json()) as { error: { code: string } }).error.code).toBe('receipt_replayed');
+
+    const audit = await json<{ items: { event: string }[] }>(
+      await request(context, `/api/incidents/${incidentId}/audit`, { cookie: session.cookie }),
+    );
+    expect(audit.items.filter((entry) => entry.event === 'dispatch.acknowledged')).toHaveLength(1);
+  });
+
   test('unsigned, mis-signed and unknown-action receipts are refused', async () => {
     const { context } = await harness(DISPATCH_CONFIG);
     const created = await submit(context);
@@ -713,6 +740,42 @@ describe('dispatch receipts', () => {
     const { context } = await harness();
     const response = await request(context, '/api/dispatch/ack', { method: 'POST', rawBody: '{}' });
     expect(response.status).toBe(404);
+  });
+});
+
+describe('voice provenance', () => {
+  test('cumulative dictation survives a text-first report and the detail contract', async () => {
+    const { context } = await harness();
+    const response = await request(context, '/api/incidents', {
+      body: {
+        text: 'Water is rising near Adyar bridge in Chennai and one person needs a boat.',
+        sourceType: 'text',
+        voiceUsed: true,
+        language: 'en',
+      },
+    });
+    expect(response.status).toBe(201);
+    const created = await json<{ receipt: { id: string } }>(response);
+
+    const session = await signIn(context);
+    const detail = await request(context, `/api/incidents/${created.receipt.id}`, { cookie: session.cookie });
+    const body = await json<{ incident: { sourceType: string; voiceUsed: boolean } }>(detail);
+    expect(body.incident.sourceType).toBe('text');
+    expect(body.incident.voiceUsed).toBe(true);
+  });
+
+  test('defaults to false when no dictation was used', async () => {
+    const { context } = await harness();
+    const response = await request(context, '/api/incidents', {
+      body: { text: 'Flood water is rising near Adyar bridge in Chennai, need a boat.', sourceType: 'text' },
+    });
+    expect(response.status).toBe(201);
+    const created = await json<{ receipt: { id: string } }>(response);
+
+    const session = await signIn(context);
+    const detail = await request(context, `/api/incidents/${created.receipt.id}`, { cookie: session.cookie });
+    const body = await json<{ incident: { voiceUsed: boolean } }>(detail);
+    expect(body.incident.voiceUsed).toBe(false);
   });
 });
 

@@ -60,7 +60,7 @@ Lifeline Bridge is a working prototype of that transducer, built as an operation
 | Optional signed dispatch webhook for approved actions (HMAC-SHA256, delivery audited) | **Working when configured** |
 | Operator accounts, server-side sessions, CSRF, origin guards, rate limits | **Working** |
 | Responsive accessible console (WCAG 2.2 AA automated scan in CI) | **Working** |
-| Automated tests: 311 across unit / integration / API / security / provider / connector / D1-adapter / DOM pages / accessibility, plus 1 browser journey and a workerd runtime check | **311 passing + E2E + worker check** |
+| Automated tests: 328 across unit / integration / API / security / provider / connector / D1-adapter / DOM pages / accessibility / real-database integrity, plus 3 browser journeys and a workerd runtime check | **328 passing + E2E + worker check** |
 | Lint + CI gate (audit, lint, typecheck, tests, build) | **Passing locally; workflow added** |
 | SMS, telephony, email or push notifications | **Not implemented** |
 | Multi-tenant organisations, custom roles, SSO | **Not implemented** |
@@ -187,7 +187,7 @@ All settings live in `.env` (documented in `.env.example`) and are validated at 
 bun run format:check  # Prettier, enforced in CI
 bun run lint          # ESLint (type-aware, React hooks, jsx-a11y), zero warnings allowed
 bun run typecheck     # strict TypeScript, no emit, covers client + server + tests
-bun test              # 311 tests: unit, integration, API, security, provider, connector, D1 adapter, pages, accessibility
+bun test              # 328 tests: unit, integration, API, security, integrity, provider, connector, D1 adapter, pages, accessibility
 bun run test:coverage # tests + coverage gate: 98.1% lines / 95.2% functions, floors per area
 bun run test:smoke    # end-to-end against a running server (see scripts/smoke.ts)
 bun run test:e2e      # Playwright: public intake → queue → detail → approved action
@@ -219,7 +219,7 @@ src/server/
   http/              security headers, origin/CSRF/rate limits, validation helpers
   routes/            auth, incidents, signals
 client/              React console: pages, components, API client, hash router, CSS tokens
-tests/               311 automated tests + shared harness
+tests/               328 automated tests + shared harness
 e2e/                 one Playwright journey (isolated database, offline extraction)
 scripts/             dev runner, seeder, smoke test, worker runtime check
 eslint.config.js     lint rules (type-aware + hooks + accessibility)

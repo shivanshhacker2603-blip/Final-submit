@@ -34,6 +34,7 @@ export function IntakePage({ signedIn }: { signedIn: boolean }): ReactElement {
       const payload: ReportDraft = {
         text: text.trim(),
         sourceType: photo ? 'photo' : dictation.used ? 'voice' : 'text',
+        voiceUsed: dictation.used,
         language: 'en',
         ...(photo ? { photo: { mimeType: photo.mimeType, dataBase64: photo.base64 } } : {}),
         ...(photo?.thumbnail ? { photoThumbnail: photo.thumbnail } : {}),
@@ -132,7 +133,7 @@ export function IntakePage({ signedIn }: { signedIn: boolean }): ReactElement {
         <Field
           label="Photo (optional)"
           htmlFor="report-photo"
-          hint="JPEG, PNG or WebP up to 4 MB. Photos are analysed by the configured model and are not stored."
+          hint="JPEG, PNG or WebP up to 4 MB. The full photo is not stored; a small preview may be kept for coordinator review and deleted after the retention period."
           error={attachment.error ?? undefined}
         >
           <input

@@ -43,6 +43,7 @@ export function toIncidentSummary(
     engine: row.engine,
     engineNote: row.engine_note,
     sourceType: row.source_type,
+    voiceUsed: row.voice_used === 1,
     language: row.language,
     redactedText: row.redacted_text,
     photoEvidence: toPhotoEvidence(row),
