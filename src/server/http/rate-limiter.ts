@@ -13,6 +13,10 @@ import { logger } from '../logger';
  */
 
 const MAX_TRACKED_KEYS = 5000;
+/** Bounded cache: a hot address or account hashes once, not once per request. */
+const MAX_HASH_CACHE = 2048;
+/** Expired counters are swept at most this often per instance, not per request. */
+const CLEANUP_INTERVAL_MS = 60_000;
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -79,12 +83,16 @@ export async function hashRateLimitKey(key: string): Promise<string> {
 
 export class SharedRateLimiter {
   private readonly localByRule = new Map<string, RateLimiter>();
+  /** Raw key -> stored hash. In memory only; the database never sees the key. */
+  private readonly hashCache = new Map<string, string>();
+  private lastCleanupAt = 0;
   private degraded = false;
   private failures = 0;
 
   constructor(
     private readonly db: Db | null,
     private readonly now: () => Date = () => new Date(),
+    private readonly cleanupIntervalMs: number = CLEANUP_INTERVAL_MS,
   ) {}
 
   /** `shared` when the database answered the last check, otherwise the fallback. */
@@ -95,6 +103,11 @@ export class SharedRateLimiter {
 
   failureCount(): number {
     return this.failures;
+  }
+
+  /** Entries in the key-hash cache; exposed so the bound is testable. */
+  cacheSize(): number {
+    return this.hashCache.size;
   }
 
   async check(rule: RateLimitRule, key: string): Promise<RateLimitResult> {
@@ -126,12 +139,34 @@ export class SharedRateLimiter {
     return limiter;
   }
 
+  /**
+   * One SHA-256 per distinct key, not per request. The cache is bounded and
+   * evicts the least recently used entry, so a spray of unique addresses cannot
+   * grow it without limit; enforcement still reads the shared counter on every
+   * request, so a cached hash never becomes a cached decision.
+   */
+  private async hashKey(key: string): Promise<string> {
+    const cached = this.hashCache.get(key);
+    if (cached !== undefined) {
+      this.hashCache.delete(key);
+      this.hashCache.set(key, cached);
+      return cached;
+    }
+    const hash = await hashRateLimitKey(key);
+    if (this.hashCache.size >= MAX_HASH_CACHE) {
+      const oldest = this.hashCache.keys().next();
+      if (!oldest.done) this.hashCache.delete(oldest.value);
+    }
+    this.hashCache.set(key, hash);
+    return hash;
+  }
+
   private async consumeShared(rule: RateLimitRule, key: string): Promise<RateLimitResult> {
     const db = this.db!;
     const nowMs = this.now().getTime();
     const nowIso = new Date(nowMs).toISOString();
     const resetAt = new Date(nowMs + rule.windowMs).toISOString();
-    const keyHash = await hashRateLimitKey(key);
+    const keyHash = await this.hashKey(key);
 
     // One statement, so the increment is atomic across every application
     // instance; a read-then-write would lose concurrent increments. RETURNING
@@ -149,7 +184,10 @@ export class SharedRateLimiter {
     // caller's fallback handle it rather than allowing the request.
     if (!row) throw new Error('rate limit counter missing after upsert');
 
-    if (Math.random() < 0.02) {
+    // Sweeping on a timer instead of a random slice of requests removes a write
+    // from the common path while still bounding the table to ~one window.
+    if (nowMs - this.lastCleanupAt >= this.cleanupIntervalMs) {
+      this.lastCleanupAt = nowMs;
       await db.query('DELETE FROM rate_limits WHERE reset_at <= ?').run(nowIso);
     }
 

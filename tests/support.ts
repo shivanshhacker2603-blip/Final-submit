@@ -1,5 +1,7 @@
 import { act, type ReactElement } from 'react';
 import { Window as HappyWindow } from 'happy-dom';
+import axe from 'axe-core';
+import type { AxeResults, RunOptions } from 'axe-core';
 import { onUnauthorized, setCsrfToken } from '../client/lib/api';
 
 /**
@@ -50,6 +52,10 @@ const GLOBAL_NAMES = [
   'NodeList',
   'Text',
   'DocumentFragment',
+  // The photo pipeline reads a DOM File through a FileReader. Both must come
+  // from the same implementation or the read never completes; `Blob` is left
+  // alone because Bun's `Response` depends on its own class.
+  'FileReader',
 ];
 
 let installed = false;
@@ -213,6 +219,30 @@ export function staticFetchStub(body: string, status = 200): typeof fetch {
     Promise.resolve(
       new Response(body, { status, headers: { 'content-type': 'text/plain' } }),
     )) as unknown as typeof fetch;
+}
+
+/**
+ * Runs axe over a rendered DOM node. Both the WCAG 2.0/2.1/2.2 A/AA tags and
+ * best-practice rules are enabled, so a skipped heading level or a duplicate id
+ * fails just like a missing label. happy-dom cannot evaluate colour contrast
+ * (no layout engine), so `color-contrast` is reported as incomplete rather than
+ * a violation — the browser-level scan in `e2e/accessibility.e2e.ts` is what
+ * covers that.
+ */
+export async function axeScan(context: unknown): Promise<AxeResults> {
+  const runAxe = axe.run as unknown as (context: unknown, options: RunOptions) => Promise<AxeResults>;
+  return runAxe(context, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] },
+  });
+}
+
+/** A readable one-line-per-violation summary for an assertion message. */
+export function describeViolations(results: AxeResults): string {
+  return results.violations
+    .map(
+      (violation) => `${violation.id} (${violation.impact}): ${violation.nodes.map((node) => node.html).join(' | ')}`,
+    )
+    .join('\n');
 }
 
 /** The session payload the API returns on login and on `GET /auth/me`. */
